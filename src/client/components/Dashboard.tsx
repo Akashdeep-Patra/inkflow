@@ -4,6 +4,7 @@ import type { SceneMeta, Session, WorkspaceData } from '../../shared/types'
 import { api, setWorkspace } from '../api'
 import { Icon } from './Icon'
 import { Select, type SelectOption } from './Select'
+import { Menu } from './Menu'
 
 type View =
   | { kind: 'all' }
@@ -343,45 +344,43 @@ export function Dashboard({
                         >
                           <Icon name="star" size={15} />
                         </button>
-                        <div className="card-menu-wrap">
-                          <button className="icon-button tiny" title="Scene actions" onClick={() => setSceneMenu(sceneMenu === scene.id ? null : scene.id)}>
-                            <Icon name="dots" size={16} />
-                          </button>
-                          {sceneMenu === scene.id && (
-                            <div className="card-menu" onMouseLeave={() => setSceneMenu(null)}>
-                              <button onClick={() => { onOpenScene(scene.id); setSceneMenu(null) }}><Icon name="edit" size={14} /> Open</button>
-                              <button onClick={() => { setRenaming({ id: scene.id, title: scene.title }); setSceneMenu(null) }}>
-                                <Icon name="text" size={14} /> Rename
-                              </button>
-                              <button onClick={() => { void run(async () => { await api.duplicateScene(scene.id) }, 'Scene duplicated.'); setSceneMenu(null) }}>
-                                <Icon name="copy" size={14} /> Duplicate
-                              </button>
-                              {scene.collectionId && (
-                                <button onClick={() => { void run(async () => { await api.updateScene(scene.id, { collectionId: null }) }, 'Moved to All scenes.'); setSceneMenu(null) }}>
-                                  <Icon name="folder" size={14} /> Remove from collection
-                                </button>
-                              )}
-                              {data.collections.length > 0 && (
-                                <>
-                                  <div className="menu-sep" />
-                                  {data.collections.filter((c) => c.id !== scene.collectionId).map((collection) => (
-                                    <button key={collection.id} onClick={() => { void run(async () => { await api.updateScene(scene.id, { collectionId: collection.id }) }); setSceneMenu(null) }}>
-                                      <Icon name="folder" size={14} /> Move to {collection.name}
-                                    </button>
-                                  ))}
-                                </>
-                              )}
-                              <div className="menu-sep" />
-                              <button className="danger" onClick={() => {
-                                if (!confirm(`Delete “${scene.title}”?`)) return
-                                void run(async () => { await api.deleteScene(scene.id) }, 'Scene deleted.')
-                                setSceneMenu(null)
-                              }}>
-                                <Icon name="trash" size={14} /> Delete
-                              </button>
-                            </div>
+                        <Menu
+                          trigger={({ onClick }) => (
+                            <button className="icon-button tiny" title="Scene actions" onClick={onClick} aria-haspopup="menu">
+                              <Icon name="dots" size={16} />
+                            </button>
                           )}
-                        </div>
+                        >
+                          <button className="menu-row" onClick={() => onOpenScene(scene.id)}><Icon name="edit" size={14} /> Open</button>
+                          <button className="menu-row" onClick={() => setRenaming({ id: scene.id, title: scene.title })}>
+                            <Icon name="text" size={14} /> Rename
+                          </button>
+                          <button className="menu-row" onClick={() => { void run(async () => { await api.duplicateScene(scene.id) }, 'Scene duplicated.') }}>
+                            <Icon name="copy" size={14} /> Duplicate
+                          </button>
+                          {scene.collectionId && (
+                            <button className="menu-row" onClick={() => { void run(async () => { await api.updateScene(scene.id, { collectionId: null }) }, 'Moved to All scenes.') }}>
+                              <Icon name="folder" size={14} /> Remove from collection
+                            </button>
+                          )}
+                          {data.collections.length > 0 && (
+                            <>
+                              <div className="menu-sep" />
+                              {data.collections.filter((c) => c.id !== scene.collectionId).map((collection) => (
+                                <button key={collection.id} className="menu-row" onClick={() => { void run(async () => { await api.updateScene(scene.id, { collectionId: collection.id }) }) }}>
+                                  <Icon name="folder" size={14} /> Move to {collection.name}
+                                </button>
+                              ))}
+                            </>
+                          )}
+                          <div className="menu-sep" />
+                          <button className="menu-row danger" onClick={() => {
+                            if (!confirm(`Delete “${scene.title}”?`)) return
+                            void run(async () => { await api.deleteScene(scene.id) }, 'Scene deleted.')
+                          }}>
+                            <Icon name="trash" size={14} /> Delete
+                          </button>
+                        </Menu>
                       </div>
                       <div className="scene-meta">
                         <span>{scene.elementCount} elements</span>
