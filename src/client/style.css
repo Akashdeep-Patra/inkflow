@@ -1029,6 +1029,7 @@ a.large {
   flex-direction: column;
   background: var(--surface);
   overflow: hidden;
+  touch-action: none;
 }
 .editor.theme-dark {
   --ink: var(--surface);
