@@ -15,6 +15,8 @@ function getWorker(): Worker | null {
       else p.resolve(result)
     }
     worker.onerror = () => {
+      for (const p of pending.values()) p.reject(new Error('Worker failed'))
+      pending.clear()
       worker = null
     }
     return worker

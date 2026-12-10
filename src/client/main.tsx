@@ -2,9 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Session, WorkspaceData } from '../shared/types'
 import { api, setWorkspace } from './api'
-import { Dashboard } from './components/Dashboard'
-import { WelcomeTour } from './components/WelcomeTour'
-import { DesktopOnly } from './components/DesktopOnly'
+import { lazy, Suspense } from 'react'
 import { DashboardSkeleton, EditorSkeleton } from './components/Skeleton'
 
 if ('serviceWorker' in navigator) {
@@ -12,7 +10,10 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {})
   })
 }
-import { Editor } from './components/Editor'
+const Dashboard = lazy(() => import('./components/Dashboard').then((m) => ({ default: m.Dashboard })))
+const WelcomeTour = lazy(() => import('./components/WelcomeTour').then((m) => ({ default: m.WelcomeTour })))
+const DesktopOnly = lazy(() => import('./components/DesktopOnly').then((m) => ({ default: m.DesktopOnly })))
+const Editor = lazy(() => import('./components/Editor').then((m) => ({ default: m.Editor })))
 import { Icon } from './components/Icon'
 import './style.css'
 
@@ -147,7 +148,11 @@ function App() {
     window.innerWidth >= 1024 &&
     !/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
   if (!isDesktop) {
-    return <DesktopOnly />
+    return (
+      <Suspense fallback={<DashboardSkeleton />}>
+        <DesktopOnly />
+      </Suspense>
+    )
   }
 
   if (!sessionLoaded) {
@@ -156,13 +161,15 @@ function App() {
 
   if (shareMatch) {
     return (
-      <Editor
-        sceneId={shareMatch[1]!}
-        session={session ?? { user: null, mode: 'freebuff', database: true }}
-        workspace={null}
-        token={shareMatch[1]!}
-        onExit={() => navigate('/')}
-      />
+              <Suspense fallback={<EditorSkeleton />}>
+          <Editor
+            sceneId={shareMatch[1]!}
+            session={session ?? { user: null, mode: 'freebuff', database: true }}
+            workspace={null}
+            token={shareMatch[1]!}
+            onExit={() => navigate('/')}
+          />
+        </Suspense>
     )
   }
 
@@ -177,6 +184,7 @@ function App() {
 
   if (sceneMatch) {
     return (
+      <Suspense fallback={<EditorSkeleton />}>
       <Editor
         sceneId={sceneMatch[1]!}
         session={session}
@@ -185,7 +193,7 @@ function App() {
           navigate('/')
           void refresh()
         }}
-        onSceneChanged={(scene) =>
+        onSceneChanged={(scene: any) =>
           setData((current) =>
             current
               ? {
@@ -198,6 +206,7 @@ function App() {
           )
         }
       />
+      </Suspense>
     )
   }
 
@@ -215,17 +224,21 @@ function App() {
 
   return (
     <>
-      <Dashboard
-        session={session}
-        data={data}
-        onOpenScene={(id) => navigate(`/scene/${id}`)}
-        onRefresh={refresh}
-        onWorkspaceChange={() => {
-          setData(null)
-          void refresh()
-        }}
-      />
-      <WelcomeTour />
+      <Suspense fallback={<DashboardSkeleton />}>
+        <Dashboard
+          session={session}
+          data={data}
+          onOpenScene={(id: string) => navigate(`/scene/${id}`)}
+          onRefresh={refresh}
+          onWorkspaceChange={() => {
+            setData(null)
+            void refresh()
+          }}
+        />
+      </Suspense>
+      <Suspense fallback={null}>
+        <WelcomeTour />
+      </Suspense>
       {error && <p className="error floating">{error}</p>}
     </>
   )

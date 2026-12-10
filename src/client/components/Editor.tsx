@@ -325,22 +325,6 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [elements, title, style.viewBackgroundColor])
 
-  useEffect(() => {
-    if (token) return
-    const timer = window.setInterval(() => {
-      if (!loadedRef.current) return
-      void (async () => {
-        try {
-          await api.sendPresence(sceneId, cursorRef.current.x, cursorRef.current.y)
-          const data = await api.presence(sceneId)
-          setCollaborators(data.users)
-        } catch {
-          /* presence is best effort */
-        }
-      })()
-    }, 5000)
-    return () => window.clearInterval(timer)
-  }, [sceneId, token])
 
   // ---- element helpers ----------------------------------------------------
   const pushHistory = useCallback(() => {
