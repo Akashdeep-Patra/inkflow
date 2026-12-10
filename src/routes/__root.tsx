@@ -51,10 +51,22 @@ function RootDocument() {
       setTheme(resolveInitialTheme())
     }
     window.addEventListener('storage', onStorage)
-    if ('serviceWorker' in navigator) {
+    // The offline worker caches pages. In development that cache can serve
+    // an old page that never updates, so register it only in a real build.
+    if (import.meta.env.PROD && 'serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('/sw.js').catch(() => {})
       })
+    }
+    // A worker registered by an older development build would keep serving
+    // its saved page, so remove it (and its caches) once while developing.
+    if (!import.meta.env.PROD && 'serviceWorker' in navigator) {
+      void navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((reg) => reg.unregister())))
+        .then(() => ('caches' in window ? caches.keys() : Promise.resolve([])))
+        .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+        .catch(() => {})
     }
     return () => window.removeEventListener('storage', onStorage)
   }, [])

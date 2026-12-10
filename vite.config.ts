@@ -9,7 +9,7 @@ import { defineConfig } from 'vite'
  * (src/routes file routes), code-splitting and SSR; Tailwind v4 styles
  * everything; the Cloudflare plugin runs the dev server in workerd.
  */
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   resolve: {
     tsconfigPaths: true,
   },
@@ -27,7 +27,17 @@ export default defineConfig({
   plugins: [
     tailwindcss(),
     cloudflare({ viteEnvironment: { name: 'ssr' } }),
-    tanstackStart(),
+    tanstackStart({
+      router: {
+        // Route components load as `?tsr-split=component` modules in dev.
+        // This Vite version does not serve that virtual module, so the
+        // page never finishes loading. Keep the split in the build and
+        // load route components normally while developing.
+        codeSplittingOptions: {
+          defaultBehavior: command === 'build' ? [['component'], ['errorComponent'], ['notFoundComponent']] : [],
+        },
+      },
+    }),
     react(),
   ],
-})
+}))
