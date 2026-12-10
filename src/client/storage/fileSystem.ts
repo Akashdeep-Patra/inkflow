@@ -100,9 +100,8 @@ const ROOT = 'inkflow'
 const APP_VERSION = '1'
 
 async function sha256(text: string): Promise<string> {
-  const data = new TextEncoder().encode(text)
-  const buf = await crypto.subtle.digest('SHA-256', data)
-  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('')
+  const { runWorker } = await import('../workers/client')
+  return runWorker<string>('hash', text)
 }
 
 export class FileSystemStorage implements StorageProvider {
