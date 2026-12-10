@@ -11,6 +11,8 @@ import { CommandPalette, type Command } from './CommandPalette'
 import { saveHandle, getSavedHandle } from '../storage/fileSystem'
 import { Menu } from './Menu'
 import { Input } from './Input'
+import { IconButton } from './IconButton'
+import { Tooltip } from './Tooltip'
 
 type View =
   | { kind: 'all' }
@@ -279,23 +281,27 @@ export function Dashboard({
 
         <div className="workspace-select">
           <span className="muted tiny">Workspace</span>
-          <Select
-            ariaLabel="Workspace"
-            value={data.workspace.id}
-            onChange={(next) => {
-              setWorkspace(next)
-              onWorkspaceChange(next)
-            }}
-            options={data.workspaces.map((workspace) => ({
-              value: workspace.id,
-              label: workspace.name,
-            }))}
-          />
-          {isAdmin && (
-            <button className="icon-button tiny" title="New workspace" onClick={() => setCreatingWorkspace((v) => !v)}>
-              <Icon name="plus" size={14} />
-            </button>
-          )}
+          <div className="workspace-select-row">
+            <Select
+              ariaLabel="Workspace"
+              value={data.workspace.id}
+              onChange={(next) => {
+                setWorkspace(next)
+                onWorkspaceChange(next)
+              }}
+              options={data.workspaces.map((workspace) => ({
+                value: workspace.id,
+                label: workspace.name,
+              }))}
+            />
+            {isAdmin && (
+              <Tooltip label="New workspace" side="right">
+                <IconButton size="sm" title="New workspace" onClick={() => setCreatingWorkspace((v) => !v)}>
+                  <Icon name="plus" size={14} />
+                </IconButton>
+              </Tooltip>
+            )}
+          </div>
           {creatingWorkspace && (
             <form className="new-collection" onSubmit={(e) => void createWorkspace(e)}>
               <Input autoFocus value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} placeholder="Workspace name" maxLength={60} />
@@ -317,9 +323,11 @@ export function Dashboard({
           <div className="side-section-head">
             <span>Collections</span>
             {isAdmin && (
-              <button className="icon-button tiny" title="New collection" onClick={() => setCreatingCollection((v) => !v)}>
-                <Icon name="plus" size={14} />
-              </button>
+              <Tooltip label="New collection" side="right">
+                <IconButton size="sm" title="New collection" onClick={() => setCreatingCollection((v) => !v)}>
+                  <Icon name="plus" size={14} />
+                </IconButton>
+              </Tooltip>
             )}
           </div>
           {creatingCollection && (
