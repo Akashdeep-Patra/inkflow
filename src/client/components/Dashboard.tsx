@@ -13,6 +13,7 @@ import { Menu } from './Menu'
 import { Input } from './Input'
 import { IconButton } from './IconButton'
 import { Tooltip } from './Tooltip'
+import { Card } from './Card'
 
 type View =
   | { kind: 'all' }
@@ -263,20 +264,22 @@ export function Dashboard({
             <img src="/icons/icon-32.png" alt="Inkflow" width="26" height="26" style={{ borderRadius: '50%' }} />
           </span>
           <span className="brand-name">Inkflow</span>
-          <button
-            className="icon-button"
-            data-tour="theme"
-            title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            aria-label="Toggle dark mode"
-            onClick={() => {
-              const next = isDark ? 'light' : 'dark'
-              localStorage.setItem('excalidraw.theme', next)
-              document.documentElement.classList.toggle('theme-dark', next === 'dark')
-              setIsDark(next === 'dark')
-            }}
-          >
-            <Icon name={isDark ? 'sun' : 'moon'} size={18} />
-          </button>
+          <Tooltip label={isDark ? 'Switch to light mode' : 'Switch to dark mode'} side="bottom">
+            <button
+              className="icon-button"
+              data-tour="theme"
+              title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label="Toggle dark mode"
+              onClick={() => {
+                const next = isDark ? 'light' : 'dark'
+                localStorage.setItem('excalidraw.theme', next)
+                document.documentElement.classList.toggle('theme-dark', next === 'dark')
+                setIsDark(next === 'dark')
+              }}
+            >
+              <Icon name={isDark ? 'sun' : 'moon'} size={18} />
+            </button>
+          </Tooltip>
         </div>
 
         <div className="workspace-select">
@@ -296,8 +299,8 @@ export function Dashboard({
             />
             {isAdmin && (
               <Tooltip label="New workspace" side="right">
-                <IconButton size="sm" title="New workspace" onClick={() => setCreatingWorkspace((v) => !v)}>
-                  <Icon name="plus" size={14} />
+                <IconButton size="md" title="New workspace" onClick={() => setCreatingWorkspace((v) => !v)}>
+                  <Icon name="plus" size={16} />
                 </IconButton>
               </Tooltip>
             )}
@@ -467,7 +470,7 @@ export function Dashboard({
                 )}
                 <div className="scene-grid">
                 {scenes.map((scene) => (
-                  <article key={scene.id} className="scene-card">
+                  <Card key={scene.id} className="scene-card">
                     <button className="scene-thumb" onClick={() => onOpenScene(scene.id)} title={`Open ${scene.title}`}>
                       {scene.thumbnail ? (
                         <img src={scene.thumbnail} alt="" />
@@ -478,18 +481,23 @@ export function Dashboard({
                     <div className="scene-info">
                       <div className="scene-name-row">
                         <button className="scene-name" onClick={() => onOpenScene(scene.id)}>{scene.title}</button>
-                        <button
-                          className={`icon-button tiny star ${scene.favorite ? 'on' : ''}`}
-                          title={scene.favorite ? 'Remove favorite' : 'Add favorite'}
-                          onClick={() => void toggleFavorite(scene)}
-                        >
-                          <Icon name="star" size={15} />
-                        </button>
+                        <Tooltip label={scene.favorite ? 'Remove favorite' : 'Add favorite'} side="top">
+                          <IconButton
+                            size="sm"
+                            className={`star ${scene.favorite ? 'on' : ''}`}
+                            title={scene.favorite ? 'Remove favorite' : 'Add favorite'}
+                            onClick={() => void toggleFavorite(scene)}
+                          >
+                            <Icon name="star" size={14} />
+                          </IconButton>
+                        </Tooltip>
                         <Menu
                           trigger={({ onClick }) => (
-                            <button className="icon-button tiny" title="Scene actions" onClick={onClick} aria-haspopup="menu">
-                              <Icon name="dots" size={16} />
-                            </button>
+                            <Tooltip label="Scene actions" side="top">
+                              <IconButton size="sm" title="Scene actions" onClick={onClick} aria-haspopup="menu">
+                                <Icon name="dots" size={14} />
+                              </IconButton>
+                            </Tooltip>
                           )}
                         >
                           <button className="menu-row" onClick={() => onOpenScene(scene.id)}><Icon name="edit" size={14} /> Open</button>
@@ -547,7 +555,7 @@ export function Dashboard({
                         <button disabled={busy}>Save</button>
                       </form>
                     )}
-                  </article>
+                  </Card>
                 ))}
               </div>
               </>
