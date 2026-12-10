@@ -2031,7 +2031,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   const b = elementBounds(el)
                   return <rect key={el.id} x={b.x} y={b.y} width={b.width} height={b.height} fill={el.backgroundColor !== 'transparent' ? el.backgroundColor : el.strokeColor} opacity={0.5} rx={2} />
                 })}
-                <rect x={minimap.viewport.x} y={minimap.viewport.y} width={minimap.viewport.width} height={minimap.viewport.height} fill="none" stroke="#0f766e" strokeWidth={Math.max(1, minimap.content.width / 160)} />
+                <rect x={minimap.viewport.x} y={minimap.viewport.y} width={minimap.viewport.width} height={minimap.viewport.height} fill="none" stroke="#c2410c" strokeWidth={Math.max(1, minimap.content.width / 160)} />
               </svg>
             </div>
             )}
@@ -2130,7 +2130,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           <div className="present-stage">
             <div className="present-slide" dangerouslySetInnerHTML={{
               __html: renderSceneSvg(presenting.slides[presenting.index] ?? [], {
-                background: theme === 'dark' ? '#121212' : '#ffffff',
+                background: theme === 'dark' ? '#1c1917' : '#ffffff',
                 pad: 60,
               }).svg,
             }} />
@@ -2139,7 +2139,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             <button className="icon-button" onClick={() => setPresenting((p) => (p ? { ...p, index: Math.max(0, p.index - 1) } : p))} disabled={presenting.index === 0}><Icon name="arrowLeft" /></button>
             <span>{presenting.index + 1} / {presenting.slides.length}</span>
             <button className="icon-button" onClick={() => setPresenting((p) => (p ? { ...p, index: Math.min(p.slides.length - 1, p.index + 1) } : p))} disabled={presenting.index >= presenting.slides.length - 1}><Icon name="arrowRight" /></button>
-            <button className="ghost" onClick={() => void exportPdf(presenting.slides, theme === 'dark' ? '#121212' : '#ffffff')}>Export PDF</button>
+            <button className="ghost" onClick={() => void exportPdf(presenting.slides, theme === 'dark' ? '#1c1917' : '#ffffff')}>Export PDF</button>
             <button className="ghost" onClick={() => setPresenting(null)}><Icon name="x" /> Exit</button>
           </div>
         </div>
