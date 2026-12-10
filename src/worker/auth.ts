@@ -4,6 +4,7 @@ import type { FreebuffAuth, FreebuffUser } from '@freebuff/auth'
 export type Env = {
   ASSETS: Fetcher
   DB?: D1Database
+  ALLOW_OPEN_ACCESS?: string
   FREEBUFF_CLIENT_ID?: string
   FREEBUFF_ISSUER?: string
   APP_ORIGIN?: string
@@ -12,6 +13,7 @@ export type Env = {
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 export function isLocalPreview(request: Request, env: Env): boolean {
+  if (env.ALLOW_OPEN_ACCESS === '1') return true
   return (
     !env.FREEBUFF_CLIENT_ID &&
     !env.APP_ORIGIN &&

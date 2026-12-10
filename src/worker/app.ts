@@ -104,7 +104,7 @@ export function createApp(authenticate: Authenticate = currentUser) {
     if (existing) {
       await db
         .prepare(
-          'INSERT OR IGNORE INTO members (workspace_id, sub, name, email, role, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+          'INSERT INTO members (workspace_id, sub, name, email, role, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
         )
         .bind(
           existing.id,
