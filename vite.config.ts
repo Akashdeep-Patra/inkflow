@@ -13,6 +13,17 @@ export default defineConfig({
   resolve: {
     tsconfigPaths: true,
   },
+  build: {
+    // The Sites uploader takes one module file, so the worker bundle must
+    // be a single self-contained file (no ./assets/* chunk imports,
+    // which Cloudflare rejects as missing modules on upload).
+    rollupOptions: {
+      output: {
+        manualChunks: undefined,
+        inlineDynamicImports: true,
+      },
+    },
+  },
   plugins: [
     tailwindcss(),
     cloudflare({ viteEnvironment: { name: 'ssr' } }),
