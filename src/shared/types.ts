@@ -201,12 +201,6 @@ export type ActivityLog = {
   createdAt: number
 }
 
-export type AiUsage = {
-  used: number
-  limit: number
-  byok: boolean
-}
-
 export type WorkspaceData = {
   workspace: Workspace
   workspaces: Workspace[]
@@ -215,14 +209,10 @@ export type WorkspaceData = {
   collections: Collection[]
   scenes: SceneMeta[]
   libraries: LibraryItem[]
-  ai: AiUsage
   settings: WorkspaceSettings
 }
 
 export type WorkspaceSettings = {
   theme: Theme
   gridSize: number | null
-  aiModel: string
-  aiEnabled: boolean
-  byokSet: boolean
 }

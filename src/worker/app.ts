@@ -173,20 +173,6 @@ export function createApp(authenticate: Authenticate = currentUser) {
       .first<SceneRow>()
   }
 
-  async function aiUsage(db: D1Database, workspaceId: string) {
-    const day = new Date().toISOString().slice(0, 10)
-    const row = await db
-      .prepare('SELECT used FROM ai_usage WHERE workspace_id = ? AND day = ?')
-      .bind(workspaceId, day)
-      .first<{ used: number }>()
-    const workspace = await db
-      .prepare('SELECT settings FROM workspaces WHERE id = ?')
-      .bind(workspaceId)
-      .first<{ settings: string }>()
-    const settings = readSettings(workspace?.settings ?? '{}')
-    return { used: row?.used ?? 0, limit: 100, byok: settings.byokSet }
-  }
-
   // ---- session auth for app routes ----------------------------------------
   const appAuth = async (c: Context<AppContext>, next: Next) => {
     const user = await authenticate(c.req.raw, c.env)
@@ -226,7 +212,6 @@ export function createApp(authenticate: Authenticate = currentUser) {
   app.use('/api/invites*', appAuth)
   app.use('/api/api-keys*', appAuth)
   app.use('/api/logs*', appAuth)
-  app.use('/api/ai*', appAuth)
 
   app.use(
     '/api/*',
@@ -263,7 +248,7 @@ export function createApp(authenticate: Authenticate = currentUser) {
       .bind(workspaceId)
       .first<Record<string, unknown>>()
     if (!workspace) return c.json({ error: 'Workspace not found.' }, 404)
-    const [members, invites, collections, scenes, libraries, workspaces, ai] =
+    const [members, invites, collections, scenes, libraries, workspaces] =
       await Promise.all([
         db
           .prepare('SELECT * FROM members WHERE workspace_id = ? ORDER BY created_at ASC')
@@ -296,7 +281,6 @@ export function createApp(authenticate: Authenticate = currentUser) {
           )
           .bind(c.get('user').sub)
           .all<Record<string, unknown>>(),
-        aiUsage(db, workspaceId),
       ])
     const shares = await db
       .prepare(
@@ -315,7 +299,6 @@ export function createApp(authenticate: Authenticate = currentUser) {
       collections: collections.results.map(mapCollection),
       scenes: scenes.results.map((row) => mapSceneMeta(row, shared.has(row.id))),
       libraries: libraries.results.map(mapLibrary),
-      ai,
       settings: readSettings(String(workspace.settings)),
     })
   })
@@ -343,10 +326,6 @@ export function createApp(authenticate: Authenticate = currentUser) {
     if (body.gridSize === null) next.gridSize = null
     else if (typeof body.gridSize === 'number' && body.gridSize >= 5 && body.gridSize <= 100)
       next.gridSize = body.gridSize
-    if (typeof body.aiModel === 'string') next.aiModel = clampText(body.aiModel, 80)
-    if (typeof body.aiEnabled === 'boolean') next.aiEnabled = body.aiEnabled
-    if (typeof body.byokKey === 'string')
-      next.byokSet = body.byokKey.trim().length > 0
     await db
       .prepare('UPDATE workspaces SET settings = ? WHERE id = ?')
       .bind(JSON.stringify(next), workspaceId)
@@ -1079,25 +1058,6 @@ export function createApp(authenticate: Authenticate = currentUser) {
       .all<Record<string, unknown>>()
     return c.json({ logs: rows.results.map(mapLog) })
   })
-
-  app.post('/api/ai/use', async (c) => {
-    const db = c.get('db')
-    const workspaceId = c.get('workspaceId')
-    const usage = await aiUsage(db, workspaceId)
-    if (!usage.byok && usage.used >= usage.limit)
-      return c.json({ error: 'Daily AI limit reached. Add your own key in settings.' }, 429)
-    const day = new Date().toISOString().slice(0, 10)
-    await db
-      .prepare(
-        `INSERT INTO ai_usage (workspace_id, day, used) VALUES (?, ?, 1)
-         ON CONFLICT(workspace_id, day) DO UPDATE SET used = used + 1`,
-      )
-      .bind(workspaceId, day)
-      .run()
-    return c.json({ ai: await aiUsage(db, workspaceId) })
-  })
-
-  app.get('/api/ai', async (c) => c.json({ ai: await aiUsage(c.get('db'), c.get('workspaceId')) }))
 
   // ---- REST API v1 (API key auth) -----------------------------------------
   const v1 = new Hono<AppContext>()

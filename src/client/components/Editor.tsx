@@ -37,12 +37,11 @@ import {
   type Handle,
 } from '../lib/geometry'
 import { download, renderElement, renderSceneSvg, sceneThumbnail, wrapText } from '../lib/render'
-import { exportJson, exportPdf, exportPng, exportSvg, slideGroups } from '../lib/export'
+import { copyImageToClipboard, exportJson, exportJpeg, exportPdf, exportPng, exportSvg, exportWebp, slideGroups } from '../lib/export'
 import { parseMermaid, textToDiagram, wireframeToCode } from '../lib/diagram'
 import { Icon } from './Icon'
 import { CommentsPanel } from './CommentsPanel'
 import { ShareDialog } from './ShareDialog'
-import { AiDialog } from './AiDialog'
 
 type Tool =
   | 'hand'
@@ -150,7 +149,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const [readOnly, setReadOnly] = useState(false)
   const [version, setVersion] = useState(1)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [panel, setPanel] = useState<'none' | 'library' | 'comments' | 'ai' | 'share' | 'export' | 'help'>('none')
+  const [panel, setPanel] = useState<'none' | 'library' | 'comments' | 'share' | 'export' | 'help'>('none')
   const [presenting, setPresenting] = useState<{ slides: SceneElement[][]; index: number } | null>(null)
   const [libraryOpen, setLibraryOpen] = useState(true)
   const [editing, setEditing] = useState<{ id: string; value: string } | null>(null)
@@ -411,6 +410,27 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     commit([...elementsRef.current, ...copies])
     setSelected(copies.map((el) => el.id))
   }, [commit])
+
+  const copySelected = useCallback(() => {
+    clipboardRef.current = elementsRef.current.filter((el) => selectedRef.current.includes(el.id))
+    localClipboard.current = JSON.stringify(clipboardRef.current)
+    flash('Copied.')
+  }, [flash])
+
+  const pasteClipboard = useCallback(() => {
+    if (!clipboardRef.current.length) return
+    const copies = clipboardRef.current.map((el) => ({
+      ...el,
+      id: crypto.randomUUID(),
+      x: el.x + 24,
+      y: el.y + 24,
+      version: 1,
+      updatedAt: Date.now(),
+    }))
+    commit([...elementsRef.current, ...copies])
+    setSelected(copies.map((el) => el.id))
+    flash('Pasted.')
+  }, [commit, flash])
 
   const undo = useCallback(() => {
     const current = elementsRef.current
@@ -990,8 +1010,44 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         return
       }
       if (mod && event.key.toLowerCase() === 'c') {
-        clipboardRef.current = elementsRef.current.filter((el) => selectedRef.current.includes(el.id))
-        localClipboard.current = JSON.stringify(clipboardRef.current)
+        event.preventDefault()
+        copySelected()
+        return
+      }
+      if (mod && event.key.toLowerCase() === 'v') {
+        event.preventDefault()
+        pasteClipboard()
+        return
+      }
+      if (mod && event.key.toLowerCase() === 'x') {
+        event.preventDefault()
+        copySelected()
+        deleteSelected()
+        return
+      }
+      if (mod && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        flash('Saved.')
+        return
+      }
+      if (mod && (event.key === '+' || event.key === '=')) {
+        event.preventDefault()
+        zoomTo(viewRef.current.zoom * 1.1)
+        return
+      }
+      if (mod && event.key === '-') {
+        event.preventDefault()
+        zoomTo(viewRef.current.zoom / 1.1)
+        return
+      }
+      if (mod && event.key.toLowerCase() === '0') {
+        event.preventDefault()
+        fitToContent()
+        return
+      }
+      if (event.key === '?') {
+        event.preventDefault()
+        setPanel('help')
         return
       }
       if (mod && event.key.toLowerCase() === 'g') {
@@ -1047,7 +1103,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [commit, deleteSelected, duplicateSelected, fitToContent, patchSelected, presenting, redo, undo])
+  }, [commit, copySelected, deleteSelected, duplicateSelected, fitToContent, flash, pasteClipboard, patchSelected, presenting, redo, undo, zoomTo])
 
   // ---- context menu -------------------------------------------------------
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
@@ -1092,21 +1148,6 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     },
     [commit, flash, pushHistory],
   )
-
-  const runAi = useCallback(async (prompt: string) => {
-    try {
-      await api.useAi()
-    } catch (e) {
-      flash(e instanceof Error ? e.message : 'AI request failed.')
-      throw e
-    }
-    const generated = textToDiagram(prompt)
-    if (!generated.length) {
-      flash('Describe steps like "idea -> sketch -> ship".')
-      return
-    }
-    insertElements(generated, `Generated ${generated.length} shapes.`)
-  }, [flash, insertElements])
 
   const importMermaid = useCallback((source: string) => {
     try {
@@ -1233,9 +1274,6 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           </div>
           {!readOnly && (
             <>
-              <button className="ghost" onClick={() => setPanel('ai')} title="AI features">
-                <Icon name="sparkles" /> <span className="hide-small">AI</span>
-              </button>
               <button className="ghost" onClick={() => setPanel('comments')} title="Comments">
                 <Icon name="comment" /> <span className="hide-small">Comments</span>
               </button>
@@ -1369,6 +1407,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
         <div
           className={`canvas-wrap tool-${tool}`}
+          role="application"
+          aria-label="Drawing canvas. Use keyboard shortcuts for tools and editing."
           ref={wrapperRef}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -1933,7 +1973,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   const b = elementBounds(el)
                   return <rect key={el.id} x={b.x} y={b.y} width={b.width} height={b.height} fill={el.backgroundColor !== 'transparent' ? el.backgroundColor : el.strokeColor} opacity={0.5} rx={2} />
                 })}
-                <rect x={minimap.viewport.x} y={minimap.viewport.y} width={minimap.viewport.width} height={minimap.viewport.height} fill="none" stroke="#6965db" strokeWidth={Math.max(1, minimap.content.width / 160)} />
+                <rect x={minimap.viewport.x} y={minimap.viewport.y} width={minimap.viewport.width} height={minimap.viewport.height} fill="none" stroke="#0f766e" strokeWidth={Math.max(1, minimap.content.width / 160)} />
               </svg>
             </div>
             )}
@@ -1948,7 +1988,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         </div>
       </div>
 
-      {toast && <div className="toast">{toast}</div>}
+      {toast && <div className="toast" role="status" aria-live="polite">{toast}</div>}
 
       {panel === 'share' && (
         <ShareDialog
@@ -1958,27 +1998,19 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           onToast={flash}
         />
       )}
-      {panel === 'ai' && (
-        <AiDialog
-          onClose={() => setPanel('none')}
-          onGenerate={async (prompt) => { await runAi(prompt) }}
-          onMermaid={importMermaid}
-          onWireframe={generateWireframe}
-          onInsert={(els) => insertElements(els, 'Inserted.')}
-          usage={workspace?.ai}
-          selected={selectedElements}
-        />
-      )}
       {panel === 'export' && (
-        <div className="modal-backdrop" onClick={() => setPanel('none')}>
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setPanel('none')}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h2>Export</h2>
             <div className="export-grid">
               <button onClick={() => void exportPng(elements, style.viewBackgroundColor, 1)}><Icon name="image" /><strong>PNG (1x)</strong><span>Small image</span></button>
               <button onClick={() => void exportPng(elements, style.viewBackgroundColor, 2)}><Icon name="image" /><strong>PNG (2x)</strong><span>High resolution</span></button>
+              <button onClick={() => void exportJpeg(elements, style.viewBackgroundColor, 2)}><Icon name="image" /><strong>JPEG</strong><span>Compressed photo</span></button>
+              <button onClick={() => void exportWebp(elements, style.viewBackgroundColor, 2)}><Icon name="image" /><strong>WebP</strong><span>Small modern image</span></button>
               <button onClick={() => exportSvg(elements, style.viewBackgroundColor)}><Icon name="code" /><strong>SVG</strong><span>Vector, editable</span></button>
               <button onClick={() => exportJson(elements, style as unknown as Record<string, unknown>)}><Icon name="download" /><strong>Save to file</strong><span>.excalidraw JSON</span></button>
               <button onClick={() => void exportPdf(slideGroups(elements), style.viewBackgroundColor)}><Icon name="play" /><strong>PDF</strong><span>One page per frame</span></button>
+              <button onClick={() => { void copyImageToClipboard(elements, style.viewBackgroundColor, 2).then(() => flash('PNG copied to clipboard.')).catch(() => flash('Clipboard copy failed.')) }}><Icon name="copy" /><strong>Copy image</strong><span>PNG to clipboard</span></button>
               <button onClick={() => { void navigator.clipboard?.writeText(JSON.stringify({ type: 'excalidraw', elements })); flash('Scene JSON copied.') }}><Icon name="copy" /><strong>Copy JSON</strong><span>To clipboard</span></button>
             </div>
             <p className="muted small">PPTX export is not available in this build. Use PDF slides instead.</p>
@@ -1987,7 +2019,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         </div>
       )}
       {panel === 'help' && (
-        <div className="modal-backdrop" onClick={() => setPanel('none')}>
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setPanel('none')}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h2>Keyboard shortcuts</h2>
             <div className="shortcut-grid">
@@ -1996,8 +2028,9 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                 ['O', 'Ellipse'], ['A', 'Arrow'], ['L', 'Line'], ['P', 'Free draw'],
                 ['T', 'Text'], ['E', 'Eraser'], ['F', 'Frame'], ['K', 'Laser'],
                 ['Cmd/Ctrl + Z', 'Undo'], ['Cmd/Ctrl + Shift + Z', 'Redo'], ['Cmd/Ctrl + D', 'Duplicate'],
-                ['Cmd/Ctrl + A', 'Select all'], ['Delete', 'Delete selection'], ['Space + drag', 'Pan'],
-                ['Ctrl + scroll', 'Zoom'], ['Shift + drag', 'Straight line / keep aspect'],
+                ['Cmd/Ctrl + C / X / V', 'Copy, cut, paste'], ['Cmd/Ctrl + A', 'Select all'], ['Delete', 'Delete selection'],
+                ['Cmd/Ctrl + + / - / 0', 'Zoom in, out, fit'], ['?', 'Keyboard shortcuts'], ['Space + drag', 'Pan'],
+                ['Ctrl + scroll', 'Zoom'], ['Shift + drag', 'Straight line / keep aspect'], ['Arrow keys', 'Nudge selection'],
               ].map(([key, action]) => (
                 <div key={key} className="shortcut-row"><kbd>{key}</kbd><span>{action}</span></div>
               ))}

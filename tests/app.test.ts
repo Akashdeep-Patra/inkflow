@@ -328,7 +328,7 @@ test('API keys authorise the public REST API with bearer tokens', async () => {
   expect((await call(`/api/api-keys/${key.id}`, 'alice', 'DELETE')).status).toBe(200)
 })
 
-test('rejects foreign origins, malformed input and keeps AI usage counted', async () => {
+test('rejects foreign origins and malformed input', async () => {
   expect(
     (await call('/api/scenes', 'alice', 'POST', { title: 'x' }, 'https://foreign.example')).status,
   ).toBe(403)
@@ -348,9 +348,6 @@ test('rejects foreign origins, malformed input and keeps AI usage counted', asyn
   expect((await call('/api/collections', 'alice', 'POST', { name: '  ' })).status).toBe(400)
   expect((await call('/api/invites', 'alice', 'POST', { email: 'bad' })).status).toBe(400)
 
-  const first = await call('/api/ai/use', 'alice', 'POST')
-  expect(first.status).toBe(200)
-  expect(((await first.json()) as { ai: { used: number } }).ai.used).toBe(1)
 })
 
 test('local preview identity only applies to loopback origins', async () => {

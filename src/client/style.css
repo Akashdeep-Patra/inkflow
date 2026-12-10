@@ -1,15 +1,15 @@
 :root {
-  --accent: #6965db;
-  --accent-strong: #5853cd;
-  --accent-soft: #eceafb;
-  --ink: #1b1b1f;
-  --muted: #75757f;
-  --line: #e8e7e4;
+  --accent: #0f766e;
+  --accent-strong: #0b5f59;
+  --accent-soft: #d7f0ec;
+  --ink: #17202a;
+  --muted: #5b6670;
+  --line: #dde3e7;
   --paper: #ffffff;
-  --surface: #faf9f7;
-  --sidebar: #f7f6f3;
-  --danger: #c92a2a;
-  --success: #2f9e44;
+  --surface: #f4f7f6;
+  --sidebar: #edf2f1;
+  --danger: #c0392b;
+  --success: #1f8f55;
   --radius: 14px;
   font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--ink);
@@ -207,7 +207,7 @@ button.danger {
 }
 .badge.view {
   background: #eef0fb;
-  color: #4b47a8;
+  color: #0f766e;
 }
 .avatar {
   width: 28px;
@@ -262,7 +262,7 @@ button.danger {
   font-size: 12px;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: #8a8578;
+  color: #5b6670;
 }
 .landing h1 {
   font-size: clamp(42px, 6.4vw, 74px);
@@ -636,7 +636,7 @@ a.large {
   position: relative;
 }
 .scene-card:hover {
-  border-color: #d9d6f2;
+  border-color: #b7e2db;
   box-shadow: 0 12px 30px -18px rgba(60, 50, 120, 0.4);
   transform: translateY(-1px);
 }
@@ -826,8 +826,8 @@ a.large {
   color: #666;
 }
 .role-badge.owner {
-  background: #efe9fb;
-  color: #6a45c2;
+  background: #d7f0ec;
+  color: #0f766e;
 }
 .role-badge.admin {
   background: #e7f1fd;
@@ -1971,7 +1971,7 @@ a.large {
 .usage-bar span {
   display: block;
   height: 100%;
-  background: linear-gradient(90deg, #6965db, #9a7bf0);
+  background: linear-gradient(90deg, #0f766e, #2dd4bf);
 }
 .ai-tabs {
   display: flex;

@@ -140,9 +140,6 @@ export function ensureSchema(db: D1Database): Promise<void> {
 export const DEFAULT_SETTINGS: WorkspaceSettings = {
   theme: 'light',
   gridSize: null,
-  aiModel: 'excalidraw-default',
-  aiEnabled: true,
-  byokSet: false,
 }
 
 type Row = Record<string, unknown>

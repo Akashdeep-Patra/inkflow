@@ -128,7 +128,6 @@ export const api = {
   deleteApiKey: (id: string) =>
     request<{ ok: boolean }>(`/api/api-keys/${id}`, { method: 'DELETE' }),
   logs: () => request<{ logs: ActivityLog[] }>('/api/logs'),
-  useAi: () => request<{ ai: { used: number; limit: number; byok: boolean } }>('/api/ai/use', { method: 'POST' }),
   presence: (sceneId: string) =>
     request<{ users: Array<{ sub: string; name: string; x: number; y: number }> }>(
       `/api/scenes/${sceneId}/presence`,

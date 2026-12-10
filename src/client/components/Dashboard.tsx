@@ -42,9 +42,6 @@ export function Dashboard({
     name: data.workspace.name,
     theme: data.settings.theme,
     grid: data.settings.gridSize,
-    aiModel: data.settings.aiModel,
-    byok: '',
-    aiEnabled: data.settings.aiEnabled,
   })
   const [settingsLoaded, setSettingsLoaded] = useState(false)
 
@@ -131,9 +128,6 @@ export function Dashboard({
       name: data.workspace.name,
       theme: data.settings.theme,
       grid: data.settings.gridSize,
-      aiModel: data.settings.aiModel,
-      byok: '',
-      aiEnabled: data.settings.aiEnabled,
     })
     setSettingsLoaded(true)
     setView({ kind: 'settings' })
@@ -145,9 +139,6 @@ export function Dashboard({
         name: settings.name,
         theme: settings.theme,
         gridSize: settings.grid,
-        aiModel: settings.aiModel,
-        aiEnabled: settings.aiEnabled,
-        ...(settings.byok ? { byokKey: settings.byok } : {}),
       })
       setSettings((s) => ({ ...s, byok: '' }))
     }, 'Settings saved.')
@@ -165,7 +156,7 @@ export function Dashboard({
               <path d="M3 14l9 5.5L21 14" />
             </svg>
           </span>
-          <span className="brand-name">Excalidraw<em>+</em></span>
+          <span className="brand-name">Inkflow</span>
         </div>
 
         <label className="workspace-select">
@@ -489,7 +480,7 @@ export function Dashboard({
             <header className="dash-head">
               <div>
                 <h1>Settings</h1>
-                <p className="muted small">Workspace preferences, AI and security.</p>
+                <p className="muted small">Workspace preferences and security.</p>
               </div>
             </header>
             {error && <p className="error">{error}</p>}
@@ -518,24 +509,6 @@ export function Dashboard({
                   </select>
                 </label>
               </div>
-            </div>
-            <div className="panel">
-              <h2>AI</h2>
-              <div className="form-grid">
-                <label>
-                  <span>Model</span>
-                  <input value={settings.aiModel} onChange={(e) => setSettings((s) => ({ ...s, aiModel: e.target.value }))} />
-                </label>
-                <label className="checkbox-label">
-                  <input type="checkbox" checked={settings.aiEnabled} onChange={(e) => setSettings((s) => ({ ...s, aiEnabled: e.target.checked }))} />
-                  <span>AI features enabled for this workspace</span>
-                </label>
-                <label>
-                  <span>Your own API key (BYOK)</span>
-                  <input type="password" value={settings.byok} onChange={(e) => setSettings((s) => ({ ...s, byok: e.target.value }))} placeholder={data.settings.byokSet ? 'A key is set — enter a new one to replace it' : 'Paste a key'} autoComplete="off" />
-                </label>
-              </div>
-              <p className="muted small">With BYOK the daily limit is removed. The key is stored with the workspace settings.</p>
             </div>
             <div className="panel">
               <h2>Security</h2>

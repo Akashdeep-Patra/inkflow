@@ -1,6 +1,6 @@
 import type { SceneElement } from '../../shared/types'
 import { boundsOf, elementBounds } from './geometry'
-import { download, sceneToPngBlob, renderSceneSvg } from './render'
+import { download, sceneToPngBlob, renderSceneSvg, renderSceneToCanvas } from './render'
 
 export function slideGroups(elements: SceneElement[]): SceneElement[][] {
   const frames = elements
@@ -51,6 +51,51 @@ export async function exportPng(
   if (!elements.length) return
   const blob = await sceneToPngBlob(elements, background, scale)
   download('scene.png', blob)
+}
+
+export async function exportJpeg(
+  elements: SceneElement[],
+  background: string,
+  scale = 2,
+) {
+  if (!elements.length) return
+  const canvas = await renderSceneToCanvas(elements, background, scale)
+  const blob = await new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob(
+      (value) => (value ? resolve(value) : reject(new Error('Could not export JPEG.'))),
+      'image/jpeg',
+      0.92,
+    ),
+  )
+  download('scene.jpg', blob)
+}
+
+export async function exportWebp(
+  elements: SceneElement[],
+  background: string,
+  scale = 2,
+) {
+  if (!elements.length) return
+  const canvas = await renderSceneToCanvas(elements, background, scale)
+  const blob = await new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob(
+      (value) => (value ? resolve(value) : reject(new Error('Could not export WebP.'))),
+      'image/webp',
+      0.92,
+    ),
+  )
+  download('scene.webp', blob)
+}
+
+export async function copyImageToClipboard(
+  elements: SceneElement[],
+  background: string,
+  scale = 2,
+) {
+  if (!elements.length) return
+  const blob = await sceneToPngBlob(elements, background, scale)
+  if (!navigator.clipboard?.write) throw new Error('Clipboard image copy is not available.')
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
 }
 
 export function exportSvg(elements: SceneElement[], background: string) {

@@ -1,7 +1,8 @@
 # Inkflow
 
-A hand-drawn collaborative whiteboard with cloud scenes, collections, sharing,
-comments, presentations, libraries, AI diagram tools and a REST API.
+A responsive collaborative whiteboard with cloud scenes, collections, sharing,
+comments, presentations, libraries, keyboard shortcuts, accessibility features,
+modern exports and a REST API.
 See `docs/plan.md` for the researched feature spec and the build status.
 
 ## Start and check
