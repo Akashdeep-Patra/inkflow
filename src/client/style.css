@@ -2752,8 +2752,7 @@ html.theme-dark .skeleton {
   display: inline-flex;
 }
 .ui-tooltip {
-  position: absolute;
-  z-index: 200;
+  z-index: 1000;
   background: var(--paper);
   color: var(--ink);
   border: 1px solid var(--line);
@@ -2766,10 +2765,7 @@ html.theme-dark .skeleton {
   pointer-events: none;
   animation: ui-tooltip-in 0.12s ease;
 }
-.ui-tooltip-top { bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); }
-.ui-tooltip-bottom { top: calc(100% + 6px); left: 50%; transform: translateX(-50%); }
-.ui-tooltip-left { right: calc(100% + 6px); top: 50%; transform: translateY(-50%); }
-.ui-tooltip-right { left: calc(100% + 6px); top: 50%; transform: translateY(-50%); }
+.ui-tooltip { transform: none; }
 @keyframes ui-tooltip-in {
   from { opacity: 0; transform: translate(var(--tx, 0), 4px); }
   to { opacity: 1; }
