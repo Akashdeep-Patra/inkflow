@@ -191,6 +191,19 @@ export function Dashboard({
             </svg>
           </span>
           <span className="brand-name">Inkflow</span>
+          <button
+            className="icon-button tiny"
+            title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            aria-label="Toggle dark mode"
+            onClick={() => {
+              const next = isDark ? 'light' : 'dark'
+              localStorage.setItem('excalidraw.theme', next)
+              document.documentElement.classList.toggle('theme-dark', next === 'dark')
+              setIsDark(next === 'dark')
+            }}
+          >
+            <Icon name={isDark ? 'sun' : 'moon'} size={14} />
+          </button>
         </div>
 
         <div className="workspace-select">
@@ -271,18 +284,6 @@ export function Dashboard({
           <button className={view.kind === 'settings' ? 'active' : ''} onClick={openSettings}>
             <Icon name="settings" /> Settings
           </button>
-          <button
-            className="icon-button"
-            title="Toggle dark mode"
-            onClick={() => {
-              const next = isDark ? 'light' : 'dark'
-              localStorage.setItem('excalidraw.theme', next)
-              document.documentElement.classList.toggle('theme-dark', next === 'dark')
-              setIsDark(next === 'dark')
-            }}
-          >
-            <Icon name={isDark ? 'sun' : 'moon'} />
-          </button>
         </div>
 
         <div className="account-box">
@@ -315,18 +316,6 @@ export function Dashboard({
                 </button>
                 <button className="icon-button" title="Command palette (Cmd/Ctrl+K)" aria-label="Command palette" onClick={() => setPaletteOpen(true)}>
                   <Icon name="search" />
-                </button>
-                <button
-                  className="icon-button"
-                  title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-                  onClick={() => {
-                    const next = isDark ? 'light' : 'dark'
-                    localStorage.setItem('excalidraw.theme', next)
-                    document.documentElement.classList.toggle('theme-dark', next === 'dark')
-                    setIsDark(next === 'dark')
-                  }}
-                >
-                  <Icon name={isDark ? 'sun' : 'moon'} />
                 </button>
                 <label className="search-box">
                   <Icon name="search" size={16} />

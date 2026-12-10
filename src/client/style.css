@@ -2349,3 +2349,74 @@ a.large {
   font-size: 11px;
   color: var(--muted);
 }
+
+/* Dark mode overrides for hardcoded surfaces */
+html.theme-dark .error {
+  background: #2a1a18;
+  border-color: #4a2a26;
+}
+html.theme-dark .scene-card:hover {
+  border-color: #2f6f67;
+  box-shadow: 0 12px 30px -18px rgba(0, 0, 0, 0.6);
+}
+html.theme-dark .scene-thumb {
+  background: #1a1a1f;
+  background-image: radial-gradient(#2a2a30 1px, transparent 1px);
+}
+html.theme-dark .scene-thumb img {
+  background: #1e1e22;
+}
+html.theme-dark .thumb-placeholder {
+  color: #55555e;
+}
+html.theme-dark .card-menu button:hover,
+html.theme-dark .menu-popover .menu-row:hover {
+  background: #26262c;
+}
+html.theme-dark .menu-sep {
+  background: var(--line);
+}
+html.theme-dark .select-list {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+html.theme-dark .command-palette {
+  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.6);
+}
+html.theme-dark .modal {
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+html.theme-dark .modal-backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+html.theme-dark .landing {
+  background: var(--surface);
+}
+html.theme-dark .landing-hero > p,
+html.theme-dark .landing-footer {
+  color: var(--muted);
+}
+html.theme-dark .dashboard {
+  background: var(--surface);
+}
+html.theme-dark .sidebar {
+  background: var(--sidebar);
+}
+html.theme-dark .dash-main {
+  background: var(--surface);
+}
+html.theme-dark .panel {
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+html.theme-dark .empty-state {
+  color: var(--muted);
+}
+html.theme-dark .toast {
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+html.theme-dark .badge {
+  background: var(--surface);
+  color: var(--ink);
+}

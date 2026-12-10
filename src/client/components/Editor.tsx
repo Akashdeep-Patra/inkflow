@@ -1263,6 +1263,20 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   return (
     <div className={`editor theme-${theme}`} data-testid="editor">
       <header className="editor-top">
+        <span className="brand-name" style={{ fontWeight: 600, marginRight: 8 }}>Inkflow</span>
+        <button
+          className="icon-button"
+          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          aria-label="Toggle dark mode"
+          onClick={() => {
+            const next = theme === 'dark' ? 'light' : 'dark'
+            setTheme(next)
+            localStorage.setItem('excalidraw.theme', next)
+            document.documentElement.classList.toggle('theme-dark', next === 'dark')
+          }}
+        >
+          <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
+        </button>
         <button className="icon-button back" title="Back to dashboard" onClick={exitEditor} aria-label="Back">
           <Icon name="arrowLeft" />
         </button>
@@ -1340,19 +1354,6 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             onClick={() => setPaletteOpen(true)}
           >
             <Icon name="search" />
-          </button>
-          <button
-            className="icon-button"
-            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            aria-label="Toggle dark mode"
-            onClick={() => {
-              const next = theme === 'dark' ? 'light' : 'dark'
-              setTheme(next)
-              localStorage.setItem('excalidraw.theme', next)
-              document.documentElement.classList.toggle('theme-dark', next === 'dark')
-            }}
-          >
-            <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
           </button>
           {!token && (
             <button className="icon-button" title="Menu" onClick={() => setMenuOpen((v) => !v)} aria-label="Menu">
