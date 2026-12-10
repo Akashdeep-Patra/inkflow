@@ -194,7 +194,7 @@ export function Dashboard({
           </span>
           <span className="brand-name">Inkflow</span>
           <button
-            className="icon-button tiny"
+            className="icon-button"
             title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
             aria-label="Toggle dark mode"
             onClick={() => {
@@ -204,7 +204,7 @@ export function Dashboard({
               setIsDark(next === 'dark')
             }}
           >
-            <Icon name={isDark ? 'sun' : 'moon'} size={14} />
+            <Icon name={isDark ? 'sun' : 'moon'} size={18} />
           </button>
         </div>
 
