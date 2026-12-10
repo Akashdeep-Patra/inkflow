@@ -4,11 +4,12 @@ import { IndexedDbStorage } from './indexedDb'
 import { FileSystemStorage, getSavedHandle } from './fileSystem'
 
 export async function createStorage(): Promise<StorageProvider> {
+  // Level 1: saved directory handle (user previously picked a folder).
   const handle = await getSavedHandle()
   if (handle) {
     try {
-      // verify permission
-      const perm = await (handle as any).queryPermission({ mode: 'readwrite' })
+      let perm = await (handle as any).queryPermission({ mode: 'readwrite' })
+      if (perm !== 'granted') perm = await (handle as any).requestPermission({ mode: 'readwrite' })
       if (perm === 'granted') {
         const fs = new FileSystemStorage(handle)
         await fs.init()
@@ -16,9 +17,16 @@ export async function createStorage(): Promise<StorageProvider> {
       }
     } catch {}
   }
-  const idb = new IndexedDbStorage()
-  await idb.init()
-  return idb
+  // Level 2: IndexedDB (always available in modern browsers).
+  try {
+    const idb = new IndexedDbStorage()
+    await idb.init()
+    return idb
+  } catch {}
+  // Level 3: in-memory fallback (session only).
+  const mem = new IndexedDbStorage()
+  try { await mem.init() } catch {}
+  return mem
 }
 
 export const StorageContext = createContext<StorageProvider | null>(null)

@@ -5,7 +5,7 @@ import { api, setWorkspace } from '../api'
 import { Icon } from './Icon'
 import { Select, type SelectOption } from './Select'
 import { CommandPalette, type Command } from './CommandPalette'
-import { saveHandle } from '../storage/fileSystem'
+import { saveHandle, getSavedHandle } from '../storage/fileSystem'
 import { Menu } from './Menu'
 
 type View =
@@ -51,11 +51,15 @@ export function Dashboard({
   const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [docsOpen, setDocsOpen] = useState(false)
+  const [hasFolder, setHasFolder] = useState<boolean | null>(null)
   const [isDark, setIsDark] = useState(
     typeof document !== 'undefined' && document.documentElement.classList.contains('theme-dark'),
   )
   useEffect(() => {
     setIsDark(document.documentElement.classList.contains('theme-dark'))
+  }, [])
+  useEffect(() => {
+    void getSavedHandle().then((h) => setHasFolder(!!h))
   }, [])
 
   useEffect(() => {
@@ -345,7 +349,23 @@ export function Dashboard({
                 )}
               </div>
             ) : (
-              <div className="scene-grid">
+              <>
+                {hasFolder === false && (
+                  <div className="panel" style={{ marginBottom: 12 }}>
+                    <p className="muted small">Your data is currently stored in the browser. Choose a folder on disk to keep it in an <code>inkflow</code> folder.</p>
+                    <button className="ghost" onClick={async () => {
+                      try {
+                        const handle = await (window as any).showDirectoryPicker()
+                        await saveHandle(handle)
+                        setHasFolder(true)
+                        flash('Storage folder set. Reload to use it.')
+                      } catch (e) {
+                        if ((e as Error)?.name !== 'AbortError') flash('Could not set folder.')
+                      }
+                    }}>Choose storage folder</button>
+                  </div>
+                )}
+                <div className="scene-grid">
                 {scenes.map((scene) => (
                   <article key={scene.id} className="scene-card">
                     <button className="scene-thumb" onClick={() => onOpenScene(scene.id)} title={`Open ${scene.title}`}>
@@ -430,6 +450,7 @@ export function Dashboard({
                   </article>
                 ))}
               </div>
+              </>
             )}
           </>
         )}
