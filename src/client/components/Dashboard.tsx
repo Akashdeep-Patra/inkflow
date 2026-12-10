@@ -464,6 +464,7 @@ export function Dashboard({
                         <button className="scene-name" onClick={() => onOpenScene(scene.id)}>{scene.title}</button>
                         <Tooltip label={scene.favorite ? 'Remove favorite' : 'Add favorite'} side="top">
                           <IconButton
+                            variant="ghost"
                             size="sm"
                             className={`star ${scene.favorite ? 'on' : ''}`}
                             title={scene.favorite ? 'Remove favorite' : 'Add favorite'}
@@ -475,7 +476,7 @@ export function Dashboard({
                         <Menu
                           trigger={({ onClick }) => (
                             <Tooltip label="Scene actions" side="top">
-                              <IconButton size="sm" title="Scene actions" onClick={onClick} aria-haspopup="menu">
+                              <IconButton variant="ghost" size="sm" title="Scene actions" onClick={onClick} aria-haspopup="menu">
                                 <Icon name="dots" size={14} />
                               </IconButton>
                             </Tooltip>

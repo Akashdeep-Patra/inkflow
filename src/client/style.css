@@ -17,6 +17,7 @@
   --info-soft: var(--info-soft);
   --warning-soft: var(--warning-soft);
   --success: #16a34a;
+  --star: #e8a52b;
   --radius: 14px;
   font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--ink);
@@ -44,6 +45,7 @@ body.theme-dark {
   --accent: #fb923c;
   --accent-strong: #f97316;
   --accent-soft: #431407;
+  --star: #fbbf24;
   --danger: #f87171;
   --success: #4ade80;
   background: var(--surface);
@@ -718,7 +720,7 @@ a.large {
 .scene-name-row {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 6px;
 }
 .scene-name {
   flex: 1;
@@ -731,7 +733,7 @@ a.large {
   padding: 2px 0;
 }
 .star.on {
-  color: #e8a52b;
+  color: var(--star);
 }
 .card-menu-wrap {
   position: relative;
