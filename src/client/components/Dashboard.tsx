@@ -456,95 +456,17 @@ export function Dashboard({
           <section className="dash-page">
             <header className="dash-head">
               <div>
-                <h1>Team</h1>
-                <p className="muted small">Manage people and access for {data.workspace.name}.</p>
+                <h1>Local workspace</h1>
+                <p className="muted small">Inkflow runs on this device. There are no accounts or members.</p>
               </div>
-              <span className="badge">{data.workspace.role}</span>
             </header>
-            {error && <p className="error">{error}</p>}
-            {notice && <div className="toast inline">{notice}</div>}
-            <div className="panel-grid">
-              <div className="panel">
-                <h2>Members <span className="count">{data.members.length}</span></h2>
-                <ul className="member-list">
-                  {data.members.map((member) => (
-                    <li key={member.sub}>
-                      <span className="avatar">{(member.name || member.email || '?').slice(0, 1).toUpperCase()}</span>
-                      <div className="member-info">
-                        <strong>{member.name}</strong>
-                        <span className="muted tiny">{member.email || 'no email'}</span>
-                      </div>
-                      <span className={`role-badge ${member.role}`}>{member.role}</span>
-                      {isAdmin && member.role !== 'owner' && member.sub !== session.user?.sub && (
-                        <button className="icon-button tiny danger" title="Remove member" onClick={() => {
-                          if (!confirm(`Remove ${member.name}?`)) return
-                          void run(async () => { await api.removeMember(member.sub) }, 'Member removed.')
-                        }}>
-                          <Icon name="x" size={14} />
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="panel">
-                <h2>Invite people</h2>
-                {isAdmin ? (
-                  <form className="invite-form" onSubmit={(e) => {
-                    e.preventDefault()
-                    if (!inviteEmail.trim()) return
-                    void run(async () => {
-                      await api.invite(inviteEmail.trim(), inviteRole)
-                      setInviteEmail('')
-                    }, 'Invite created. Copy the link and send it.')
-                  }}>
-                    <input type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="name@company.com" required />
-                    <Select
-                      ariaLabel="Invite role"
-                      value={inviteRole}
-                      onChange={setInviteRole}
-                      options={[
-                        { value: 'member', label: 'Can edit' },
-                        { value: 'viewer', label: 'View only' },
-                        { value: 'admin', label: 'Admin' },
-                      ]}
-                    />
-                    <button className="primary" disabled={busy}>Invite</button>
-                  </form>
-                ) : (
-                  <p className="muted small">Only admins can invite people.</p>
-                )}
-                <h3>Pending invites</h3>
-                {data.invites.length === 0 && <p className="muted small">No pending invites.</p>}
-                <ul className="invite-list">
-                  {data.invites.map((invite) => (
-                    <li key={invite.id}>
-                      <div>
-                        <strong>{invite.email}</strong>
-                        <span className="muted tiny">{invite.role} · {relativeTime(invite.createdAt)}</span>
-                      </div>
-                      <button className="ghost tiny" onClick={() => {
-                        void navigator.clipboard?.writeText(`${location.origin}/join/${invite.code}`)
-                        flash('Invite link copied.')
-                      }}>
-                        <Icon name="link" size={13} /> Copy link
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+            <div className="panel">
+              <h2>How to share</h2>
+              <p className="muted small">Export a scene as JSON and send the file. The other person imports it in their Inkflow. There is no server and no live collaboration.</p>
             </div>
             <div className="panel">
-              <h2>Activity</h2>
-              <ul className="log-list">
-                {logs.length === 0 && <p className="muted small">No activity yet.</p>}
-                {logs.map((log) => (
-                  <li key={log.id}>
-                    <span>{log.actorName}</span> {log.action} <strong>{log.target}</strong>
-                    <time>{relativeTime(log.createdAt)}</time>
-                  </li>
-                ))}
-              </ul>
+              <h2>Storage</h2>
+              <p className="muted small">Use Settings to choose a folder on disk. Use the dashboard to import or export scenes.</p>
             </div>
           </section>
         )}
@@ -610,13 +532,13 @@ export function Dashboard({
               </button>
             </div>
             <div className="panel">
-              <h2>Security</h2>
-              <p className="muted small">Every scene is private by default. Share links can be revoked at any time. Cloud data is encrypted in transit and scoped to your workspace.</p>
+              <h2>Local data</h2>
+              <p className="muted small">Your scenes are stored on this device. Nothing is sent to a server. Use the Storage panel above to keep data in a folder you control.</p>
               <div className="lock-grid">
-                <span><Icon name="lock" size={15} /> Private workspace</span>
-                <span><Icon name="link" size={15} /> Revocable share links</span>
-                <span><Icon name="cloud" size={15} /> Autosave to cloud</span>
-                <span><Icon name="team" size={15} /> Role-based access</span>
+                <span><Icon name="lock" size={15} /> Stored on your device</span>
+                <span><Icon name="folder" size={15} /> Optional disk folder</span>
+                <span><Icon name="check" size={15} /> No account needed</span>
+                <span><Icon name="cloud" size={15} /> Works offline</span>
               </div>
             </div>
             <div className="modal-actions">
@@ -629,83 +551,18 @@ export function Dashboard({
           <section className="dash-page">
             <header className="dash-head">
               <div>
-                <h1>Developer</h1>
-                <p className="muted small">REST API, API keys and activity logs.</p>
+                <h1>Local storage</h1>
+                <p className="muted small">How your data is stored on this device.</p>
               </div>
             </header>
-            {error && <p className="error">{error}</p>}
-            {notice && <div className="toast inline">{notice}</div>}
             <div className="panel">
-              <h2>API keys</h2>
-              <div className="row gap">
-                <input value={newKeyName} onChange={(e) => setNewKeyName(e.target.value)} placeholder="Key name" />
-                <button className="primary" disabled={busy || !isAdmin} onClick={() => {
-                  void run(async () => {
-                    const result = await api.createApiKey(newKeyName || 'API key')
-                    setApiKeys((keys) => [{ id: result.key.id, name: result.key.name, prefix: result.key.secret.slice(0, 12), secret: result.key.secret }, ...keys])
-                  }, 'Key created. Copy it now — it is shown once.')
-                }}>
-                  <Icon name="key" /> Create key
-                </button>
-              </div>
-              <ul className="key-list">
-                {apiKeys.map((key) => (
-                  <li key={key.id}>
-                    <code>{key.prefix}…</code>
-                    <span>{key.name}</span>
-                    {key.secret && <em className="secret">{key.secret}</em>}
-                    <button className="icon-button tiny danger" title="Delete key" onClick={() => {
-                      void run(async () => {
-                        await api.deleteApiKey(key.id)
-                        setApiKeys((keys) => keys.filter((item) => item.id !== key.id))
-                      }, 'Key deleted.')
-                    }}>
-                      <Icon name="trash" size={14} />
-                    </button>
-                  </li>
-                ))}
-                {apiKeys.length === 0 && <p className="muted small">No keys yet.</p>}
-              </ul>
+              <h2>Storage location</h2>
+              <p className="muted small">Data is saved in your browser by default. You can choose a folder on disk in Settings so it lives in an <code>inkflow</code> folder you control.</p>
+              <p className="muted small">Each folder has a <code>manifest.json</code> with a SHA-256 hash of <code>index.json</code>. The app checks this hash before loading, so a corrupted or foreign folder is rejected.</p>
             </div>
             <div className="panel">
-              <h2>REST API</h2>
-              <p className="muted small">Base URL: <code>https://api.excalidraw.com/api/v1</code> (this app serves <code>/api/v1</code>). Send <code>Authorization: Bearer &lt;key&gt;</code>.</p>
-              <div className="api-table">
-                {[
-                  ['GET', '/scenes', 'List all scenes'],
-                  ['POST', '/scenes', 'Create a scene'],
-                  ['GET', '/scenes/:id', 'Read a scene with content'],
-                  ['PATCH', '/scenes/:id', 'Update title, content or collection'],
-                  ['GET', '/scenes/:id/content', 'Read only the drawing'],
-                  ['PUT', '/scenes/:id/content', 'Replace the drawing'],
-                  ['POST', '/scenes/:id/link', 'Create a share link'],
-                  ['DELETE', '/scenes/:id', 'Delete a scene'],
-                  ['GET/POST', '/collections', 'List or create collections'],
-                  ['GET', '/users', 'List workspace members'],
-                  ['GET', '/logs', 'Workspace audit log'],
-                  ['GET', '/workspace', 'Workspace details and settings'],
-                ].map(([method, path, description]) => (
-                  <div key={path + method} className="api-row">
-                    <span className={`method ${method.split('/')[0]}`}>{method}</span>
-                    <code>{path}</code>
-                    <span className="muted small">{description}</span>
-                  </div>
-                ))}
-              </div>
-              <pre className="code-preview">{`curl -H "Authorization: Bearer $KEY" \\
-  ${location.origin}/api/v1/scenes`}</pre>
-            </div>
-            <div className="panel">
-              <h2>Activity log</h2>
-              <ul className="log-list">
-                {logs.map((log) => (
-                  <li key={log.id}>
-                    <span>{log.actorName}</span> {log.action} <strong>{log.target}</strong>
-                    <time>{new Date(log.createdAt).toLocaleString()}</time>
-                  </li>
-                ))}
-                {logs.length === 0 && <p className="muted small">No activity yet.</p>}
-              </ul>
+              <h2>Export and import</h2>
+              <p className="muted small">Use Export in a scene to download it as JSON. Import is available from the dashboard. This is the way to move data between devices.</p>
             </div>
           </section>
         )}
