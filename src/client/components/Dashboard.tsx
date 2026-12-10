@@ -178,11 +178,39 @@ export function Dashboard({
 
   const isAdmin = data.workspace.role === 'owner' || data.workspace.role === 'admin'
 
-  const commands: Command[] = [
-    { id: 'newscene', label: 'New scene', keywords: 'create scene', action: () => { void (async () => { const r = await api.createScene({ title: 'Untitled' }); onOpenScene?.(r.scene.id) })() } },
-    { id: 'theme', label: isDark ? 'Switch to light mode' : 'Switch to dark mode', keywords: 'theme dark light', action: () => { const next = isDark ? 'light' : 'dark'; localStorage.setItem('excalidraw.theme', next); document.documentElement.classList.toggle('theme-dark', next === 'dark'); setIsDark(next === 'dark') } },
-    { id: 'docs', label: 'Documentation', keywords: 'help docs shortcuts', action: () => setDocsOpen(true) },
-    { id: 'settings', label: 'Open settings', keywords: 'settings', action: () => openSettings() },
+  const items: Command[] = [
+    // Actions
+    { id: 'newscene', label: 'New scene', hint: 'Create a blank scene', keywords: 'create new scene add', icon: 'plus', group: 'Actions', shortcut: 'N', action: () => { void (async () => { const r = await api.createScene({ title: 'Untitled' }); onOpenScene?.(r.scene.id) })() } },
+    { id: 'newcollection', label: 'New collection', hint: 'Create a collection', keywords: 'create collection folder', icon: 'folder', group: 'Actions', action: () => setCreatingCollection(true) },
+    { id: 'toggletheme', label: isDark ? 'Switch to light mode' : 'Switch to dark mode', hint: 'Toggle appearance', keywords: 'theme dark light mode', icon: isDark ? 'sun' : 'moon', group: 'Actions', shortcut: 'T', action: () => { const next = isDark ? 'light' : 'dark'; localStorage.setItem('excalidraw.theme', next); document.documentElement.classList.toggle('theme-dark', next === 'dark'); setIsDark(next === 'dark') } },
+    { id: 'docs', label: 'Documentation', hint: 'Shortcuts and reference', keywords: 'help docs shortcuts', icon: 'keyboard', group: 'Actions', shortcut: '?', action: () => setDocsOpen(true) },
+    { id: 'palette', label: 'Command palette', hint: 'This palette', keywords: 'command palette search', icon: 'search', group: 'Actions', shortcut: '⌘K', action: () => setPaletteOpen(true) },
+    // Views
+    { id: 'viewall', label: 'All scenes', hint: `${data.scenes.length} scenes`, keywords: 'view all scenes', icon: 'grid', group: 'Views', action: () => setView({ kind: 'all' }) },
+    { id: 'viewfav', label: 'Favorites', hint: `${data.scenes.filter((s) => s.favorite).length} scenes`, keywords: 'view favorites starred', icon: 'star', group: 'Views', action: () => setView({ kind: 'favorites' }) },
+    { id: 'viewsettings', label: 'Settings', hint: 'App settings', keywords: 'settings preferences', icon: 'settings', group: 'Views', action: () => openSettings() },
+    { id: 'viewteam', label: 'Team', hint: 'Local workspace', keywords: 'team people', icon: 'team', group: 'Views', action: () => setView({ kind: 'team' }) },
+    { id: 'viewdev', label: 'Developer', hint: 'Local storage info', keywords: 'developer storage', icon: 'code', group: 'Views', action: () => setView({ kind: 'api' }) },
+    // Collections
+    ...data.collections.map((c) => ({
+      id: `collection-${c.id}`,
+      label: c.name,
+      hint: `${c.sceneCount} scene${c.sceneCount === 1 ? '' : 's'}`,
+      keywords: `collection ${c.name}`,
+      icon: 'folder',
+      group: 'Collections',
+      action: () => setView({ kind: 'collection', id: c.id }),
+    })),
+    // Scenes
+    ...data.scenes.map((s) => ({
+      id: `scene-${s.id}`,
+      label: s.title || 'Untitled',
+      hint: s.favorite ? 'Favorite' : 'Scene',
+      keywords: `scene ${s.title}`,
+      icon: 'edit',
+      group: 'Scenes',
+      action: () => onOpenScene?.(s.id),
+    })),
   ]
 
   return (
@@ -572,7 +600,7 @@ export function Dashboard({
           </section>
         )}
       </main>
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={items} />
       {docsOpen && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setDocsOpen(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>

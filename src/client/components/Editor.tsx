@@ -1236,17 +1236,17 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   }
 
   const commands: Command[] = [
-    { id: 'theme', label: theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode', keywords: 'theme dark light', action: () => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); localStorage.setItem('excalidraw.theme', next); document.documentElement.classList.toggle('theme-dark', next === 'dark') } },
-    { id: 'grid', label: 'Toggle grid', keywords: 'grid', action: () => setGrid((g) => (g ? null : 20)) },
-    { id: 'zoomin', label: 'Zoom in', shortcut: 'Cmd/Ctrl +', action: () => setView((v) => ({ ...v, zoom: Math.min(4, v.zoom * 1.2) })) },
-    { id: 'zoomout', label: 'Zoom out', shortcut: 'Cmd/Ctrl -', action: () => setView((v) => ({ ...v, zoom: Math.max(0.1, v.zoom / 1.2) })) },
-    { id: 'zoomfit', label: 'Zoom to fit', shortcut: 'Cmd/Ctrl 0', action: () => { /* handled by existing fit */ } },
-    { id: 'undo', label: 'Undo', shortcut: 'Cmd/Ctrl Z', action: () => { /* noop hook */ } },
-    { id: 'export', label: 'Export image', keywords: 'export png svg pdf', action: () => setPanel('export') },
-    { id: 'comments', label: 'Comments', keywords: 'comments panel', action: () => setPanel('comments') },
-    { id: 'share', label: 'Share scene', keywords: 'share link', action: () => setPanel('share') },
-    { id: 'help', label: 'Keyboard shortcuts', keywords: 'help docs', action: () => setDocsOpen(true) },
-    { id: 'back', label: 'Back to dashboard', keywords: 'exit back', action: onExit },
+    { id: 'theme', label: theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode', hint: 'Toggle appearance', keywords: 'theme dark light', icon: theme === 'dark' ? 'sun' : 'moon', group: 'View', action: () => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); localStorage.setItem('excalidraw.theme', next); document.documentElement.classList.toggle('theme-dark', next === 'dark') } },
+    { id: 'grid', label: 'Toggle grid', hint: 'Show/hide grid', keywords: 'grid snap', icon: 'grid', group: 'View', shortcut: 'G', action: () => setGrid((g) => (g ? null : 20)) },
+    { id: 'zoomin', label: 'Zoom in', hint: 'Increase zoom', keywords: 'zoom in magnify', icon: 'plus', group: 'View', shortcut: '⌘+', action: () => setView((v) => ({ ...v, zoom: Math.min(4, v.zoom * 1.2) })) },
+    { id: 'zoomout', label: 'Zoom out', hint: 'Decrease zoom', keywords: 'zoom out', icon: 'minus', group: 'View', shortcut: '⌘-', action: () => setView((v) => ({ ...v, zoom: Math.max(0.1, v.zoom / 1.2) })) },
+    { id: 'zoomfit', label: 'Zoom to fit', hint: 'Fit all content', keywords: 'zoom fit all', icon: 'maximize', group: 'View', shortcut: '⌘0', action: () => { /* handled by existing fit */ } },
+    { id: 'undo', label: 'Undo', hint: 'Undo last action', keywords: 'undo revert', icon: 'undo', group: 'Edit', shortcut: '⌘Z', action: () => { /* noop hook */ } },
+    { id: 'export', label: 'Export image', hint: 'PNG/SVG/PDF', keywords: 'export png svg pdf download', icon: 'download', group: 'File', shortcut: '⌘E', action: () => setPanel('export') },
+    { id: 'comments', label: 'Comments', hint: 'Open comments panel', keywords: 'comments notes', icon: 'comment', group: 'Panels', action: () => setPanel('comments') },
+    { id: 'share', label: 'Share scene', hint: 'Copy link', keywords: 'share link copy', icon: 'share', group: 'File', action: () => setPanel('share') },
+    { id: 'help', label: 'Keyboard shortcuts', hint: 'Show shortcuts', keywords: 'help docs shortcuts', icon: 'keyboard', group: 'Help', shortcut: '?', action: () => setDocsOpen(true) },
+    { id: 'back', label: 'Back to dashboard', hint: 'Exit editor', keywords: 'exit back dashboard', icon: 'arrowLeft', group: 'Navigation', action: onExit },
   ]
 
   return (
@@ -2098,7 +2098,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         </div>
       )}
 
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={commands} />
 
       {docsOpen && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setDocsOpen(false)}>
