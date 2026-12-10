@@ -1296,19 +1296,21 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           <img src="/icons/icon-32.png" alt="Inkflow" width="22" height="22" style={{ borderRadius: '50%' }} />
         </span>
         <span className="brand-name" style={{ fontWeight: 600, marginRight: 8 }}>Inkflow</span>
-        <button
-          className="ghost"
-          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          aria-label="Toggle dark mode"
-          onClick={() => {
-            const next = theme === 'dark' ? 'light' : 'dark'
-            setTheme(next)
-            localStorage.setItem('excalidraw.theme', next)
-            document.documentElement.classList.toggle('theme-dark', next === 'dark')
-          }}
-        >
-          <Icon name={theme === 'dark' ? 'sun' : 'moon'} /> <span className="hide-small">{theme === 'dark' ? 'Light' : 'Dark'}</span>
-        </button>
+        <Tooltip label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} side="bottom">
+          <button
+            className="ghost"
+            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            aria-label="Toggle dark mode"
+            onClick={() => {
+              const next = theme === 'dark' ? 'light' : 'dark'
+              setTheme(next)
+              localStorage.setItem('excalidraw.theme', next)
+              document.documentElement.classList.toggle('theme-dark', next === 'dark')
+            }}
+          >
+            <Icon name={theme === 'dark' ? 'sun' : 'moon'} /> <span className="hide-small">{theme === 'dark' ? 'Light' : 'Dark'}</span>
+          </button>
+        </Tooltip>
         <Breadcrumbs items={[
           { label: 'Dashboard', onClick: exitEditor, icon: <Icon name="arrowLeft" /> },
           { label: title || 'Untitled' },
@@ -1358,15 +1360,21 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           </div>
           {!readOnly && (
             <>
-              <button className="ghost" onClick={() => setPanel('comments')} title="Comments">
-                <Icon name="comment" /> <span className="hide-small">Comments</span>
-              </button>
-              <button className="ghost" onClick={startPresenting} title="Present">
-                <Icon name="play" /> <span className="hide-small">Present</span>
-              </button>
-              <button className="primary" onClick={() => setPanel('share')} title="Share scene">
-                <Icon name="share" /> Share
-              </button>
+              <Tooltip label="Comments" side="bottom">
+                <button className="ghost" onClick={() => setPanel('comments')} title="Comments">
+                  <Icon name="comment" /> <span className="hide-small">Comments</span>
+                </button>
+              </Tooltip>
+              <Tooltip label="Present" side="bottom">
+                <button className="ghost" onClick={startPresenting} title="Present">
+                  <Icon name="play" /> <span className="hide-small">Present</span>
+                </button>
+              </Tooltip>
+              <Tooltip label="Share scene" side="bottom">
+                <button className="primary" onClick={() => setPanel('share')} title="Share scene">
+                  <Icon name="share" /> Share
+                </button>
+              </Tooltip>
             </>
           )}
           {readOnly && (
@@ -1374,26 +1382,32 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               <Icon name="lock" /> View only
             </span>
           )}
-          <button
-            className="ghost"
-            title="Documentation (?)"
-            aria-label="Documentation"
-            onClick={() => setDocsOpen(true)}
-          >
-            <Icon name="keyboard" /> <span className="hide-small">Docs</span>
-          </button>
-          <button
-            className="ghost"
-            title="Command palette (Cmd/Ctrl+K)"
-            aria-label="Command palette"
-            onClick={() => setPaletteOpen(true)}
-          >
-            <Icon name="search" /> <span className="hide-small">Search</span>
-          </button>
-          {!token && (
-            <button className="ghost" title="Menu" onClick={() => setMenuOpen((v) => !v)} aria-label="Menu">
-              <Icon name="menu" /> <span className="hide-small">Menu</span>
+          <Tooltip label="Documentation (?)" side="bottom">
+            <button
+              className="ghost"
+              title="Documentation (?)"
+              aria-label="Documentation"
+              onClick={() => setDocsOpen(true)}
+            >
+              <Icon name="keyboard" /> <span className="hide-small">Docs</span>
             </button>
+          </Tooltip>
+          <Tooltip label="Command palette (Cmd/Ctrl+K)" side="bottom">
+            <button
+              className="ghost"
+              title="Command palette (Cmd/Ctrl+K)"
+              aria-label="Command palette"
+              onClick={() => setPaletteOpen(true)}
+            >
+              <Icon name="search" /> <span className="hide-small">Search</span>
+            </button>
+          </Tooltip>
+          {!token && (
+            <Tooltip label="Menu" side="bottom">
+              <button className="ghost" title="Menu" onClick={() => setMenuOpen((v) => !v)} aria-label="Menu">
+                <Icon name="menu" /> <span className="hide-small">Menu</span>
+              </button>
+            </Tooltip>
           )}
         </div>
         {menuOpen && (

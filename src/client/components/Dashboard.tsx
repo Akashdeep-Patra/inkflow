@@ -419,12 +419,16 @@ export function Dashboard({
                 <p className="muted small">{scenes.length} scene{scenes.length === 1 ? '' : 's'} · saved on this device</p>
               </div>
               <div className="dash-actions">
-                <button className="icon-button" title="Documentation (?)" aria-label="Documentation" onClick={() => setDocsOpen(true)}>
-                  <Icon name="keyboard" />
-                </button>
-                <button className="icon-button" data-tour="command-palette" title="Command palette (Cmd/Ctrl+K)" aria-label="Command palette" onClick={() => setPaletteOpen(true)}>
-                  <Icon name="search" />
-                </button>
+                <Tooltip label="Documentation (?)" side="bottom">
+                  <button className="icon-button" title="Documentation (?)" aria-label="Documentation" onClick={() => setDocsOpen(true)}>
+                    <Icon name="keyboard" />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Command palette (Cmd/Ctrl+K)" side="bottom">
+                  <button className="icon-button" data-tour="command-palette" title="Command palette (Cmd/Ctrl+K)" aria-label="Command palette" onClick={() => setPaletteOpen(true)}>
+                    <Icon name="search" />
+                  </button>
+                </Tooltip>
                 <label className="search-box" data-tour="search">
                   <Icon name="search" size={16} />
                   <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search scenes" />
