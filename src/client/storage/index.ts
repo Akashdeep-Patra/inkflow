@@ -13,6 +13,7 @@ export async function createStorage(): Promise<StorageProvider> {
       if (perm === 'granted') {
         const fs = new FileSystemStorage(handle)
         await fs.init()
+        try { await fs.loadIndex() } catch { throw new Error('bad folder') }
         return fs
       }
     } catch {}

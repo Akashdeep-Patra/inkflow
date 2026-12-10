@@ -97,6 +97,13 @@ async function ensureDir(dir: FileSystemDirectoryHandle, path: string): Promise<
 }
 
 const ROOT = 'inkflow'
+const APP_VERSION = '1'
+
+async function sha256(text: string): Promise<string> {
+  const data = new TextEncoder().encode(text)
+  const buf = await crypto.subtle.digest('SHA-256', data)
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('')
+}
 
 export class FileSystemStorage implements StorageProvider {
   kind = 'filesystem' as const
@@ -112,8 +119,10 @@ export class FileSystemStorage implements StorageProvider {
 
   async loadIndex(): Promise<IndexData> {
     const base = await this.base()
-    const text = await readText(base as any, 'index.json')
-    if (!text) {
+    // Verify the folder signature before trusting its contents.
+    const manifestText = await readText(base as any, 'manifest.json')
+    const indexText = await readText(base as any, 'index.json')
+    if (!indexText) {
       const initial: IndexData = {
         workspace: { id: 'local', name: 'My workspace', ownerSub: 'local', role: 'owner' },
         workspaces: [{ id: 'local', name: 'My workspace', ownerSub: 'local', role: 'owner' }],
@@ -126,12 +135,22 @@ export class FileSystemStorage implements StorageProvider {
       await this.saveIndex(initial)
       return initial
     }
-    return JSON.parse(text)
+    // Verify manifest signature + hash.
+    if (!manifestText) throw new Error('Missing inkflow manifest')
+    const manifest = JSON.parse(manifestText)
+    if (manifest.app !== 'Inkflow') throw new Error('Not an Inkflow folder')
+    const hash = await sha256(indexText)
+    if (manifest.indexHash !== hash) throw new Error('Corrupted inkflow data')
+    return JSON.parse(indexText)
   }
 
   async saveIndex(index: IndexData): Promise<void> {
     const base = await this.base()
-    await writeText(base as any, 'index.json', JSON.stringify(index, null, 2))
+    const text = JSON.stringify(index, null, 2)
+    await writeText(base as any, 'index.json', text)
+    const hash = await sha256(text)
+    const manifest = { app: 'Inkflow', version: APP_VERSION, indexHash: hash, updatedAt: Date.now() }
+    await writeText(base as any, 'manifest.json', JSON.stringify(manifest, null, 2))
   }
 
   async loadScene(id: string): Promise<SceneContent | null> {
