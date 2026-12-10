@@ -133,6 +133,13 @@ const DEFAULT_STATE = {
   viewBackgroundColor: '#ffffff',
 }
 
+const LIGHT_CANVAS_SWATCHES = ['#ffffff', '#f8f8f6', '#fff9e6', '#eef6f0', '#eaf2fb', '#f6eefb']
+const DARK_CANVAS_SWATCHES = ['#1c1917', '#0c0a09', '#292524', '#1a1614', '#26201c', '#0f0d0b']
+const LIGHT_CANVAS_DEFAULT = '#ffffff'
+const DARK_CANVAS_DEFAULT = '#1c1917'
+const LIGHT_STROKE_DEFAULT = '#1e1e1e'
+const DARK_STROKE_DEFAULT = '#e5e5e5'
+
 const HAND_FONT_FALLBACK =
   "Caveat, Virgil, 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', cursive"
 
@@ -149,6 +156,18 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   })
   useEffect(() => {
     document.documentElement.classList.toggle('theme-dark', theme === 'dark')
+  }, [theme])
+
+  useEffect(() => {
+    setStyle((s) => {
+      if (theme === 'dark' && s.currentItemStrokeColor.toLowerCase() === LIGHT_STROKE_DEFAULT) {
+        return { ...s, currentItemStrokeColor: DARK_STROKE_DEFAULT }
+      }
+      if (theme === 'light' && s.currentItemStrokeColor.toLowerCase() === DARK_STROKE_DEFAULT) {
+        return { ...s, currentItemStrokeColor: LIGHT_STROKE_DEFAULT }
+      }
+      return s
+    })
   }, [theme])
 
   useEffect(() => {
@@ -234,7 +253,12 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           setReadOnly(data.permission !== 'edit')
           setVersion(data.scene.version)
           const app = data.scene.content.appState
-          if (app.viewBackgroundColor) setStyle((s) => ({ ...s, viewBackgroundColor: app.viewBackgroundColor! }))
+          setStyle((s) => {
+            const next = app.viewBackgroundColor ? { ...s, viewBackgroundColor: app.viewBackgroundColor! } : s
+            if (theme === 'dark' && (next.currentItemStrokeColor || '').toLowerCase() === LIGHT_STROKE_DEFAULT) return { ...next, currentItemStrokeColor: DARK_STROKE_DEFAULT }
+            if (theme === 'light' && (next.currentItemStrokeColor || '').toLowerCase() === DARK_STROKE_DEFAULT) return { ...next, currentItemStrokeColor: LIGHT_STROKE_DEFAULT }
+            return next
+          })
           if (app.gridSize !== undefined) setGrid(app.gridSize ?? null)
           setStatus('saved')
         } else {
@@ -252,7 +276,12 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           const app = data.scene.content.appState
           if (app && typeof app === 'object') {
             setStyle((s) => ({ ...s, ...app, ...(app.theme ? {} : {}) }) as typeof DEFAULT_STATE)
-            if (app.viewBackgroundColor) setStyle((s) => ({ ...s, viewBackgroundColor: app.viewBackgroundColor as string }))
+            setStyle((s) => {
+              const next = app.viewBackgroundColor ? { ...s, viewBackgroundColor: app.viewBackgroundColor as string } : s
+              if (theme === 'dark' && (next.currentItemStrokeColor || '').toLowerCase() === LIGHT_STROKE_DEFAULT) return { ...next, currentItemStrokeColor: DARK_STROKE_DEFAULT }
+              if (theme === 'light' && (next.currentItemStrokeColor || '').toLowerCase() === DARK_STROKE_DEFAULT) return { ...next, currentItemStrokeColor: LIGHT_STROKE_DEFAULT }
+              return next
+            })
             if (app.gridSize !== undefined) setGrid(app.gridSize)
           }
           setStatus('saved')
@@ -1216,8 +1245,15 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     onExit()
   }, [onExit, persist, readOnly, style.viewBackgroundColor, title, token])
 
-  // Keep the paper light in both themes so dark ink stays readable.
-  const canvasBg = style.viewBackgroundColor || '#ffffff'
+  // Canvas background adapts to the active theme; light swatches become dark in dark mode.
+  const canvasBg =
+    theme === 'dark'
+      ? LIGHT_CANVAS_SWATCHES.includes((style.viewBackgroundColor || '').toLowerCase())
+        ? DARK_CANVAS_DEFAULT
+        : style.viewBackgroundColor || DARK_CANVAS_DEFAULT
+      : DARK_CANVAS_SWATCHES.includes((style.viewBackgroundColor || '').toLowerCase())
+        ? LIGHT_CANVAS_DEFAULT
+        : style.viewBackgroundColor || LIGHT_CANVAS_DEFAULT
 
   const currentStroke = selectedElements[0]?.strokeColor ?? style.currentItemStrokeColor
 
@@ -1922,10 +1958,10 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                 <div className="prop-group">
                   <span className="prop-label">Canvas background</span>
                   <div className="swatches">
-                    {['#ffffff', '#f8f8f6', '#fff9e6', '#eef6f0', '#eaf2fb', '#f6eefb'].map((color) => (
+                    {(theme === 'dark' ? DARK_CANVAS_SWATCHES : LIGHT_CANVAS_SWATCHES).map((color) => (
                       <button
                         key={color}
-                        className={`swatch ${style.viewBackgroundColor === color ? 'active' : ''}`}
+                        className={`swatch ${canvasBg.toLowerCase() === color.toLowerCase() ? 'active' : ''}`}
                         style={{ background: color }}
                         onClick={() => setStyle((s) => ({ ...s, viewBackgroundColor: color }))}
                         aria-label={`Canvas ${color}`}
