@@ -195,6 +195,16 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const [menuOpen, setMenuOpen] = useState(false)
   const [panel, setPanel] = useState<'none' | 'library' | 'comments' | 'share' | 'export' | 'help'>('none')
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', onChange)
+    return () => document.removeEventListener('fullscreenchange', onChange)
+  }, [])
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else void document.documentElement.requestFullscreen().catch(() => {})
+  }, [])
   const [docsOpen, setDocsOpen] = useState(false)
   const [presenting, setPresenting] = useState<{ slides: SceneElement[][]; index: number } | null>(null)
   const [libraryOpen, setLibraryOpen] = useState(true)
@@ -1400,6 +1410,11 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               onClick={() => setPaletteOpen(true)}
             >
               <Icon name="search" /> <span className="hide-small">Search</span>
+            </button>
+          </Tooltip>
+          <Tooltip label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} side="bottom">
+            <button className="ghost" title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} aria-label="Fullscreen" onClick={toggleFullscreen}>
+              <Icon name={isFullscreen ? 'x' : 'maximize'} /> <span className="hide-small">{isFullscreen ? 'Exit' : 'Fullscreen'}</span>
             </button>
           </Tooltip>
           {!token && (
