@@ -19,6 +19,7 @@ export function ShareDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [mode, setMode] = useState<'view' | 'edit'>('view')
+  const [copiedEmbed, setCopiedEmbed] = useState(false)
 
   useEffect(() => {
     void api
@@ -103,7 +104,20 @@ export function ShareDialog({
         </div>
         {links[0] && (
           <div className="embed-box">
-            <h3>Embed this scene</h3>
+            <div className="embed-head">
+              <h3>Embed this scene</h3>
+              <button
+                className="icon-button small"
+                title="Copy embed code"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(`<iframe src="${urlFor(links[0])}" width="800" height="500" frameborder="0"></iframe>`)
+                  setCopiedEmbed(true)
+                  window.setTimeout(() => setCopiedEmbed(false), 1600)
+                }}
+              >
+                <Icon name={copiedEmbed ? 'check' : 'copy'} />
+              </button>
+            </div>
             <code>{`<iframe src="${urlFor(links[0])}" width="800" height="500" frameborder="0"></iframe>`}</code>
           </div>
         )}
