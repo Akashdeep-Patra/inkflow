@@ -1,4 +1,4 @@
-# Excalidraw+ clone — spec, plan and status
+# Sketchmint — spec, plan and status
 
 Research date: December 2026. Sources: plus.excalidraw.com (pricing, Plus, AI,
 comparison table, changelog), the Excalidraw GitHub README, and plus.excalidraw.com/llms.txt.
