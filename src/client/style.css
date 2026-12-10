@@ -2425,12 +2425,11 @@ html.theme-dark .badge {
   color: var(--ink);
 }
 
-/* Skeleton loading */
+/* Skeleton loading (shadcn-style) */
 .skeleton {
-  background: linear-gradient(90deg, var(--surface) 0%, var(--paper) 50%, var(--surface) 100%);
-  background-size: 200% 100%;
-  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  background: var(--surface);
   border-radius: 6px;
+  animation: skeleton-pulse 1.6s ease-in-out infinite;
 }
 .skeleton-line {
   height: 12px;
@@ -2440,13 +2439,12 @@ html.theme-dark .badge {
   border-radius: 8px;
 }
 .skeleton-circle {
-  border-radius: 50%;
+  border-radius: 9999px;
 }
-@keyframes skeleton-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
 }
 html.theme-dark .skeleton {
-  background: linear-gradient(90deg, #1e1e24 0%, #2a2a30 50%, #1e1e24 100%);
-  background-size: 200% 100%;
+  background: #26262c;
 }
