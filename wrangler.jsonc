@@ -1,5 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
+  "account_id": "7060cbff5201ad429533f6fb33964174",
   "name": "inkflow",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-11",
