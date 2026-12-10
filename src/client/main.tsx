@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import type { Session, WorkspaceData } from '../shared/types'
 import { api, setWorkspace } from './api'
 import { Dashboard } from './components/Dashboard'
+import { DashboardSkeleton, EditorSkeleton } from './components/Skeleton'
 import { Editor } from './components/Editor'
 import { Icon } from './components/Icon'
 import './style.css'
@@ -169,7 +170,7 @@ function App() {
   const shareMatch = path.match(/^\/s\/([^/]+)/)
 
   if (!sessionLoaded) {
-    return <div className="boot"><span className="spinner large" />Loading…</div>
+    return <DashboardSkeleton />
   }
 
   if (shareMatch) {
@@ -220,25 +221,19 @@ function App() {
   }
 
   if (joining) {
-    return <div className="boot"><span className="spinner large" />Joining the workspace…</div>
+    return <DashboardSkeleton />
   }
 
   if (!data) {
-    return (
-      <div className="boot">
-        {error ? (
-          <>
-            <p className="error">{error}</p>
-            <button onClick={() => void refresh()}>Try again</button>
-          </>
-        ) : (
-          <>
-            <span className="spinner large" />
-            Loading your workspace…
-          </>
-        )}
-      </div>
-    )
+    if (error) {
+      return (
+        <div className="boot">
+          <p className="error">{error}</p>
+          <button onClick={() => void refresh()}>Try again</button>
+        </div>
+      )
+    }
+    return <DashboardSkeleton />
   }
 
   return (

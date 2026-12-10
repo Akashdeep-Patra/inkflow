@@ -41,6 +41,7 @@ import { copyImageToClipboard, exportJson, exportJpeg, exportPdf, exportPng, exp
 import { parseMermaid, textToDiagram, wireframeToCode } from '../lib/diagram'
 import { Icon } from './Icon'
 import { CommandPalette, type Command } from './CommandPalette'
+import { EditorSkeleton } from './Skeleton'
 import { CommentsPanel } from './CommentsPanel'
 import { ShareDialog } from './ShareDialog'
 
@@ -1236,6 +1237,10 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
   const statusLabel =
     status === 'saving' ? 'Saving…' : status === 'error' ? 'Not saved' : readOnly ? 'View only' : 'Saved'
+
+  if (status === 'loading' && !elements.length && !loadedRef.current) {
+    return <EditorSkeleton theme={theme} />
+  }
 
   if (error && status === 'error' && !elements.length && !loadedRef.current) {
     return (
