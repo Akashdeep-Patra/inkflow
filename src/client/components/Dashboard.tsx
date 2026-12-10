@@ -3,6 +3,9 @@ import { useEffect } from 'react'
 import type { SceneMeta, Session, WorkspaceData } from '../../shared/types'
 import { api, setWorkspace } from '../api'
 import { Icon } from './Icon'
+import { WelcomeTour } from './WelcomeTour'
+import { GuidedTour } from './GuidedTour'
+import type { TourStep } from './GuidedTour'
 import { Select, type SelectOption } from './Select'
 import { CommandPalette, type Command } from './CommandPalette'
 import { saveHandle, getSavedHandle } from '../storage/fileSystem'
@@ -50,6 +53,7 @@ export function Dashboard({
   })
   const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [showTour, setShowTour] = useState(() => !localStorage.getItem('inkflow.guidedTourSeen') && !!localStorage.getItem('inkflow.tourSeen'))
   const [docsOpen, setDocsOpen] = useState(false)
   const [hasFolder, setHasFolder] = useState<boolean | null>(null)
   const [isDark, setIsDark] = useState(
@@ -213,9 +217,18 @@ export function Dashboard({
     })),
   ]
 
+  const tourSteps: TourStep[] = [
+    { target: '[data-tour="sidebar"]', title: 'Your workspace', body: 'Navigate scenes, favorites, collections, and settings here.' },
+    { target: '[data-tour="new-scene"]', title: 'New scene', body: 'Create a blank scene to start drawing.' },
+    { target: '[data-tour="search"]', title: 'Search', body: 'Filter scenes by title.' },
+    { target: '[data-tour="command-palette"]', title: 'Command palette', body: 'Press Cmd/Ctrl+K to search commands, scenes, and collections.' },
+    { target: '[data-tour="collections"]', title: 'Collections', body: 'Group scenes into collections.' },
+    { target: '[data-tour="theme"]', title: 'Theme', body: 'Toggle light and dark mode.' },
+  ]
+
   return (
     <div className="dashboard">
-      <aside className="sidebar">
+      <aside className="sidebar" data-tour="sidebar">
         <div className="brand">
           <span className="brand-mark">
             <img src="/icons/icon-32.png" alt="Inkflow" width="26" height="26" style={{ borderRadius: '50%' }} />
@@ -223,6 +236,7 @@ export function Dashboard({
           <span className="brand-name">Inkflow</span>
           <button
             className="icon-button"
+            data-tour="theme"
             title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
             aria-label="Toggle dark mode"
             onClick={() => {
@@ -261,7 +275,7 @@ export function Dashboard({
           </button>
         </nav>
 
-        <div className="side-section">
+        <div className="side-section" data-tour="collections">
           <div className="side-section-head">
             <span>Collections</span>
             {isAdmin && (
@@ -344,15 +358,15 @@ export function Dashboard({
                 <button className="icon-button" title="Documentation (?)" aria-label="Documentation" onClick={() => setDocsOpen(true)}>
                   <Icon name="keyboard" />
                 </button>
-                <button className="icon-button" title="Command palette (Cmd/Ctrl+K)" aria-label="Command palette" onClick={() => setPaletteOpen(true)}>
+                <button className="icon-button" data-tour="command-palette" title="Command palette (Cmd/Ctrl+K)" aria-label="Command palette" onClick={() => setPaletteOpen(true)}>
                   <Icon name="search" />
                 </button>
-                <label className="search-box">
+                <label className="search-box" data-tour="search">
                   <Icon name="search" size={16} />
                   <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search scenes" />
                 </label>
                 {canEdit(data.workspace.role) && (
-                  <button className="primary" onClick={() => void createScene()} disabled={busy}>
+                  <button className="primary" data-tour="new-scene" onClick={() => void createScene()} disabled={busy}>
                     <Icon name="plus" /> New scene
                   </button>
                 )}
@@ -601,6 +615,12 @@ export function Dashboard({
         )}
       </main>
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={items} />
+      <WelcomeTour onFinish={() => setShowTour(true)} />
+      <GuidedTour
+        open={showTour}
+        onClose={() => { localStorage.setItem('inkflow.guidedTourSeen', '1'); setShowTour(false) }}
+        steps={tourSteps}
+      />
       {docsOpen && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setDocsOpen(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>

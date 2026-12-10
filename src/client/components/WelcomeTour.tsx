@@ -21,7 +21,7 @@ const STEPS = [
   },
 ]
 
-export function WelcomeTour() {
+export function WelcomeTour({ onFinish }: { onFinish?: () => void } = {}) {
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState(0)
 
@@ -33,6 +33,7 @@ export function WelcomeTour() {
   const close = () => {
     localStorage.setItem('inkflow.tourSeen', '1')
     setOpen(false)
+    onFinish?.()
   }
 
   const isLast = step === STEPS.length - 1

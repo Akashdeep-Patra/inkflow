@@ -236,9 +236,6 @@ function App() {
           }}
         />
       </Suspense>
-      <Suspense fallback={null}>
-        <WelcomeTour />
-      </Suspense>
       {error && <p className="error floating">{error}</p>}
     </>
   )
