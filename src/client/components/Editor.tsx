@@ -40,6 +40,7 @@ import { download, renderElement, renderSceneSvg, sceneThumbnail, wrapText } fro
 import { copyImageToClipboard, exportJson, exportJpeg, exportPdf, exportPng, exportSvg, exportWebp, slideGroups } from '../lib/export'
 import { parseMermaid, textToDiagram, wireframeToCode } from '../lib/diagram'
 import { Icon } from './Icon'
+import { IconButton } from './IconButton'
 import { CommandPalette, type Command } from './CommandPalette'
 import { EditorSkeleton } from './Skeleton'
 import { CommentsPanel } from './CommentsPanel'
@@ -1779,13 +1780,15 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         {!readOnly && panel !== 'comments' && showProperties && (
           <aside className="properties" aria-label="Properties">
             <div className="prop-tabs">
-              <button
-                className={panel === 'library' ? 'active' : ''}
+              <IconButton
+                variant={panel === 'library' ? 'default' : 'ghost'}
+                size="sm"
                 onClick={() => setPanel(panel === 'library' ? 'none' : 'library')}
                 title="Library"
+                aria-label="Library"
               >
-                <Icon name="library" />
-              </button>
+                <Icon name="library" size={14} />
+              </IconButton>
               <span>{selected.length ? `${selected.length} selected` : 'Canvas'}</span>
             </div>
             {panel === 'library' ? (

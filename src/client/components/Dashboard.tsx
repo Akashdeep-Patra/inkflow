@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useEffect } from 'react'
 import type { SceneMeta, Session, WorkspaceData } from '../../shared/types'
-import { api, setWorkspace } from '../api'
+import { api } from '../api'
 import { Icon } from './Icon'
 import { WelcomeTour } from './WelcomeTour'
 import { GuidedTour } from './GuidedTour'
@@ -13,7 +13,7 @@ import { Menu } from './Menu'
 import { Input } from './Input'
 import { IconButton } from './IconButton'
 import { Tooltip } from './Tooltip'
-import { Card } from './Card'
+import { Card, CardContent, CardFooter } from './Card'
 import { Banner } from './Banner'
 
 type View =
@@ -44,9 +44,8 @@ export function Dashboard({
   const [notice, setNotice] = useState('')
   const [creatingCollection, setCreatingCollection] = useState(false)
   const [collectionName, setCollectionName] = useState('')
+  const [collectionQuery, setCollectionQuery] = useState('')
   const [renamingCollection, setRenamingCollection] = useState<{ id: string; name: string } | null>(null)
-  const [creatingWorkspace, setCreatingWorkspace] = useState(false)
-  const [workspaceName, setWorkspaceName] = useState('')
   const [sceneMenu, setSceneMenu] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
   const [inviteEmail, setInviteEmail] = useState('')
@@ -153,18 +152,6 @@ export function Dashboard({
       await api.renameCollection(id, value)
       setRenamingCollection(null)
     }, 'Collection renamed.')
-  }
-
-  async function createWorkspace(event: React.FormEvent) {
-    event.preventDefault()
-    if (!workspaceName.trim()) return
-    await run(async () => {
-      const r = await api.createWorkspace(workspaceName.trim())
-      setWorkspace(r.workspace.id)
-      onWorkspaceChange(r.workspace.id)
-      setWorkspaceName('')
-      setCreatingWorkspace(false)
-    }, 'Workspace created.')
   }
 
   async function toggleFavorite(scene: SceneMeta) {
@@ -310,9 +297,17 @@ export function Dashboard({
               <button disabled={busy || !collectionName.trim()}>Add</button>
             </form>
           )}
+          {data.collections.length > 4 && (
+            <label className="collection-search">
+              <Icon name="search" size={13} />
+              <Input value={collectionQuery} onChange={(e) => setCollectionQuery(e.target.value)} placeholder="Search collections" />
+            </label>
+          )}
           <div className="collection-list">
             {data.collections.length === 0 && <p className="muted tiny">No collections yet.</p>}
-            {data.collections.map((collection) => (
+            {data.collections
+              .filter((c) => c.name.toLowerCase().includes(collectionQuery.trim().toLowerCase()))
+              .map((collection) => (
               <div key={collection.id} className={`collection-row ${view.kind === 'collection' && view.id === collection.id ? 'active' : ''}`}>
                 {renamingCollection?.id === collection.id ? (
                   <form className="rename-form inline" onSubmit={(e) => { e.preventDefault(); void renameCollection(collection.id, renamingCollection.name) }}>
@@ -431,22 +426,25 @@ export function Dashboard({
                 {hasFolder === false && !bannerDismissed && (
                   <Banner
                     variant="warning"
+                    icon={<Icon name="folder" size={16} />}
                     onDismiss={() => {
                       localStorage.setItem('inkflow.storageBannerDismissed', '1')
                       setBannerDismissed(true)
                     }}
+                    action={
+                      <button className="primary" onClick={async () => {
+                        try {
+                          const handle = await (window as any).showDirectoryPicker()
+                          await saveHandle(handle)
+                          setHasFolder(true)
+                          flash('Storage folder set. Reload to use it.')
+                        } catch (e) {
+                          if ((e as Error)?.name !== 'AbortError') flash('Could not set folder.')
+                        }
+                      }}><Icon name="folder" size={14} /> Choose storage folder</button>
+                    }
                   >
                     <p>Your data is currently stored in the browser. Choose a folder on disk to keep it in an <code>inkflow</code> folder.</p>
-                    <button className="ghost" onClick={async () => {
-                      try {
-                        const handle = await (window as any).showDirectoryPicker()
-                        await saveHandle(handle)
-                        setHasFolder(true)
-                        flash('Storage folder set. Reload to use it.')
-                      } catch (e) {
-                        if ((e as Error)?.name !== 'AbortError') flash('Could not set folder.')
-                      }
-                    }}>Choose storage folder</button>
                   </Banner>
                 )}
                 <div className="scene-grid">
@@ -459,9 +457,19 @@ export function Dashboard({
                         <span className="thumb-placeholder"><Icon name="flow" size={28} /></span>
                       )}
                     </button>
-                    <div className="scene-info">
+                    <CardContent className="scene-info">
                       <div className="scene-name-row">
                         <button className="scene-name" onClick={() => onOpenScene(scene.id)}>{scene.title}</button>
+                      </div>
+                      <div className="scene-meta">
+                        <span>{scene.elementCount} elements</span>
+                        <span>·</span>
+                        <span>{relativeTime(scene.updatedAt)}</span>
+                        {scene.shared && <span className="mini-badge"><Icon name="link" size={11} /> shared</span>}
+                      </div>
+                    </CardContent>
+                    <CardFooter className="scene-card-footer">
+                      <div className="scene-card-actions">
                         <Tooltip label={scene.favorite ? 'Remove favorite' : 'Add favorite'} side="top">
                           <IconButton
                             variant="ghost"
@@ -513,13 +521,7 @@ export function Dashboard({
                           </button>
                         </Menu>
                       </div>
-                      <div className="scene-meta">
-                        <span>{scene.elementCount} elements</span>
-                        <span>·</span>
-                        <span>{relativeTime(scene.updatedAt)}</span>
-                        {scene.shared && <span className="mini-badge"><Icon name="link" size={11} /> shared</span>}
-                      </div>
-                    </div>
+                    </CardFooter>
                     {renaming?.id === scene.id && (
                       <form
                         className="rename-form"
