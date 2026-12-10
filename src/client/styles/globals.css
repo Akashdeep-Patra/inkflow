@@ -1,0 +1,227 @@
+@import "tailwindcss";
+
+/**
+ * Inkflow design tokens → Tailwind v4 theme.
+ *
+ * One token table, same values as the old style.css :root. shadcn semantic
+ * names (background, foreground, primary, ring…) map onto Inkflow's warm
+ * palette so components stay shadcn-native and the look does not change.
+ * Dark values live under `html.theme-dark` (the app's one theme class,
+ * written only by lib/theme setTheme) — Tailwind's dark: variant follows it.
+ */
+@custom-variant dark (&:where(html.theme-dark, html.theme-dark *, body.theme-dark, body.theme-dark *));
+
+@theme inline {
+  --color-background: var(--dash-bg);
+  --color-foreground: var(--ink);
+  --color-card: var(--card-bg);
+  --color-card-foreground: var(--ink);
+  --color-elevated: var(--elevated);
+  --color-elevated-foreground: var(--ink);
+  --color-popover: var(--elevated);
+  --color-popover-foreground: var(--ink);
+  --color-primary: var(--accent);
+  --color-primary-foreground: #ffffff;
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-foreground: #ffffff;
+  --color-secondary: var(--hover);
+  --color-secondary-foreground: var(--ink);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted);
+  --color-hover: var(--hover);
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-border: var(--line);
+  --color-input: var(--line);
+  --color-ring: var(--accent);
+  --color-destructive: var(--danger);
+  --color-destructive-foreground: #ffffff;
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-warning: #b45309;
+  --color-warning-soft: var(--warning-soft);
+  --color-star: var(--star);
+  --color-star-soft: var(--star-soft);
+  --color-side-bg: var(--side-bg);
+  --color-side-line: var(--side-line);
+  --color-side-fg: var(--side-fg);
+  --color-side-fg-strong: var(--side-fg-strong);
+  --color-side-icon: var(--side-icon);
+  --color-side-hover: var(--side-hover);
+  --color-side-active: var(--side-active);
+  --color-side-active-fg: var(--side-active-fg);
+  --color-side-active-icon: var(--side-active-icon);
+  --color-side-chip: var(--side-chip);
+  --color-side-chip-foreground: var(--side-chip-fg);
+  --color-canvas: var(--canvas-bg);
+  --color-fill-default: var(--fill-default);
+  --color-embed-frame: var(--embed-frame);
+  --color-laser: var(--laser);
+  --color-lasso-fill: var(--lasso-fill);
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: 14px;
+
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-hand: "Caveat", "Segoe Print", cursive;
+
+  --animate-in: inkflow-in 150ms ease-out;
+  --animate-out: inkflow-out 100ms ease-in;
+
+  @keyframes inkflow-in {
+    from { opacity: 0; transform: scale(0.97); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes inkflow-out {
+    from { opacity: 1; transform: scale(1); }
+    to { opacity: 0; transform: scale(0.97); }
+  }
+}
+
+:root {
+  --accent: #c2410c;
+  --accent-strong: #9a3412;
+  --accent-soft: #fce3cf;
+  --ink: #2a2318;
+  --muted: #7a6f63;
+  --line: #e3d9c9;
+  --paper: #fdfbf7;
+  --surface: #f6efe4;
+  /* Canvas colour of the editor. The card picture uses the same colour. */
+  --canvas-bg: #ffffff;
+  --sidebar: #efe6d8;
+  --hover: #f0e9dd;
+  --elevated: #ffffff;
+  --danger: #dc2626;
+  --danger-soft: #fdecec;
+  --success-soft: #e7f6ec;
+  --info: #1f6feb;
+  --info-soft: #e8f0fe;
+  --warning-soft: #fdf3e3;
+  --success: #16a34a;
+  --star: #e8a52b;
+  --star-soft: #fdf0d5;
+  --radius: 14px;
+  /* Control scale (shadcn-style). One height per size, shared by buttons,
+     icon buttons, inputs and the search box. */
+  --control-xs: 24px;
+  --control-sm: 28px;
+  --control-md: 32px;
+  --control-lg: 36px;
+  --control-xl: 40px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --control-gap: 8px;
+  /* Dashboard palette: warm neutrals with a clear accent (light theme). */
+  --dash-bg: #fbfaf9;
+  --card-bg: #ffffff;
+  --side-bg: #f7f6f4;
+  --side-line: #e7e5e4;
+  --side-fg: #57534e;
+  --side-fg-strong: #1c1917;
+  --side-icon: #78716c;
+  --side-hover: #efeeec;
+  --side-active: #fbe9dd;
+  --side-active-fg: #9a3412;
+  --side-active-icon: #c2410c;
+  --side-chip: #e9e7e4;
+  --side-chip-fg: #57534e;
+  /* Editor scene colours that live in tokens, never hard-coded in a component. */
+  --fill-default: #ffec99;
+  --embed-frame: #868e96;
+  --laser: #e03131;
+  --lasso-fill: rgba(59, 130, 246, 0.08);
+  color: var(--ink);
+  line-height: 1.45;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+html.theme-dark,
+body.theme-dark {
+  --ink: #fafaf9;
+  --muted: #a8a29e;
+  --line: #44403c;
+  --paper: #1c1917;
+  --surface: #0c0a09;
+  --canvas-bg: #121212;
+  --sidebar: var(--elevated);
+  --hover: #231f1c;
+  --elevated: #1c1917;
+  --danger: #f87171;
+  --danger-soft: #2a1a18;
+  --success: #4ade80;
+  --success-soft: #1a2e1f;
+  --info: #60a5fa;
+  --info-soft: #1a2433;
+  --warning-soft: #2a1f12;
+  --accent: #fb923c;
+  --accent-strong: #f97316;
+  --accent-soft: #431407;
+  --star: #fbbf24;
+  --star-soft: #3a2a0c;
+  --dash-bg: #0c0a09;
+  --card-bg: #1c1917;
+  --side-bg: #1c1917;
+  --side-line: #44403c;
+  --side-fg: #c9c5c1;
+  --side-fg-strong: #fafaf9;
+  --side-icon: #a8a29e;
+  --side-hover: #262220;
+  --side-active: #2a1c14;
+  --side-active-fg: #fdba74;
+  --side-active-icon: #fb923c;
+  --side-chip: #292524;
+  --side-chip-fg: #d6d3d1;
+  --fill-default: #ffec99;
+  --embed-frame: #868e96;
+  --laser: #f87171;
+  --lasso-fill: rgba(96, 165, 250, 0.12);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+@layer base {
+  * {
+    @apply border-line;
+  }
+  html,
+  body,
+  #root {
+    @apply h-full;
+    overscroll-behavior-x: none;
+    overscroll-behavior-y: none;
+  }
+  body {
+    @apply bg-surface font-sans text-foreground antialiased;
+    touch-action: pan-y;
+    margin: 0;
+    overscroll-behavior-x: none;
+    overscroll-behavior-y: none;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+  button {
+    cursor: pointer;
+    border: 0;
+    background: none;
+  }
+  ::selection {
+    background: var(--accent-soft);
+  }
+}

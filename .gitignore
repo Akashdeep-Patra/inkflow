@@ -1,7 +1,9 @@
 node_modules/
 dist/
+/e2e-backup-test/
 .wrangler/
 .env
 .env.*
 .dev.vars
 !.env.example
+.tanstack/

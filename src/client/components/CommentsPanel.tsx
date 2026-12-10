@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react'
 import type { Comment, Session } from '../../shared/types'
 import { api } from '../api'
 import { Icon } from './Icon'
-import { Textarea } from './Input'
+import { Textarea } from './ui/input'
+import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group'
+import { IconButton } from './ui/icon-button'
+import { Button } from './ui/button'
 
 export function CommentsPanel({
   sceneId,
@@ -84,49 +87,49 @@ export function CommentsPanel({
   const visible = comments.filter((comment) => filter === 'all' || !comment.resolved)
 
   return (
-    <aside className="comments-panel">
-      <div className="panel-head">
+    <aside className="absolute top-3 right-3 bottom-[62px] z-[22] flex w-[300px] flex-col overflow-hidden rounded-[14px] border border-line bg-paper shadow-[0_12px_30px_-18px_rgba(20,20,40,0.3)]">
+      <div className="flex items-center justify-between border-b border-line px-3 py-[11px] [&_h2]:text-sm">
         <h2>Comments</h2>
-        <div className="row gap">
-          <div className="segmented tiny">
-            <button className={filter === 'open' ? 'active' : ''} onClick={() => setFilter('open')}>Open</button>
-            <button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>All</button>
-          </div>
-          <button className="icon-button small" onClick={onClose} title="Close comments" aria-label="Close comments">
+        <div className="flex items-center gap-2">
+          <ToggleGroup type="single" value={filter} onValueChange={(v) => v && setFilter(v as 'open' | 'all')} aria-label="Comment filter" size="sm">
+            <ToggleGroupItem value="open">Open</ToggleGroupItem>
+            <ToggleGroupItem value="all">All</ToggleGroupItem>
+          </ToggleGroup>
+          <IconButton variant="ghost" size="sm" onClick={onClose} title="Close comments" aria-label="Close comments">
             <Icon name="x" />
-          </button>
+          </IconButton>
         </div>
       </div>
-      <div className="comment-list">
+      <div className="flex flex-1 flex-col gap-2.5 overflow-y-auto p-3">
         {visible.length === 0 && (
-          <p className="muted small">No comments yet. Place the cursor on the canvas and start a thread.</p>
+          <p className="text-muted text-xs">No comments yet. Place the cursor on the canvas and start a thread.</p>
         )}
         {visible.map((comment) => (
-          <article key={comment.id} className={`comment ${comment.resolved ? 'resolved' : ''}`}>
-            <div className="comment-head">
-              <span className="avatar tiny">{comment.authorName.slice(0, 1).toUpperCase()}</span>
+          <article key={comment.id} className={`rounded-[10px] border border-line bg-paper p-[9px_10px] dark:bg-elevated [&_p]:my-[7px] [&_p]:text-xs [&_p]:whitespace-pre-wrap${comment.resolved ? 'opacity-55' : ''}`}>
+            <div className="flex items-center gap-1.5 text-xs [&_time]:ml-auto [&_time]:text-[10px] [&_time]:text-muted">
+              <span className="inline-grid size-7 shrink-0 place-items-center rounded-full border-2 border-paper bg-accent text-xs font-semibold text-white text-[11.5px]">{comment.authorName.slice(0, 1).toUpperCase()}</span>
               <strong>{comment.authorName}</strong>
               <time>{new Date(comment.createdAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
             </div>
             <p>{comment.body}</p>
-            <div className="comment-actions">
+            <div className="flex gap-0.5">
               {!readOnly && (
-                <button className="ghost tiny" onClick={() => void toggle(comment)}>
+                <Button variant="ghost" size="xs" onClick={() => void toggle(comment)}>
                   <Icon name={comment.resolved ? 'undo' : 'check'} size={13} /> {comment.resolved ? 'Reopen' : 'Resolve'}
-                </button>
+                </Button>
               )}
               {(comment.authorSub === session.user?.sub || !readOnly) && (
-                <button className="ghost tiny danger" onClick={() => void remove(comment)}>
+                <Button variant="ghost" size="xs" className="text-destructive hover:bg-danger-soft hover:text-destructive" onClick={() => void remove(comment)}>
                   <Icon name="trash" size={13} /> Delete
-                </button>
+                </Button>
               )}
             </div>
           </article>
         ))}
       </div>
-      {error && <p className="error small">{error}</p>}
+      {error && <p className="rounded-[10px] border border-danger-soft bg-danger-soft px-3.5 py-2.5 text-[13px] text-destructive text-xs">{error}</p>}
       {!readOnly && (
-        <form className="comment-form" onSubmit={submit}>
+        <form className="flex flex-col gap-[7px] border-t border-line p-2.5 [&_textarea]:resize-y [&_textarea]:rounded-[9px] [&_textarea]:border [&_textarea]:border-line [&_textarea]:bg-paper [&_textarea]:px-2 [&_textarea]:py-2 [&_textarea]:text-xs [&_button]:rounded-md [&_button]:bg-accent [&_button]:py-2 [&_button]:text-white" onSubmit={submit}>
           <Textarea
             value={body}
             onChange={(e) => setBody(e.target.value)}
@@ -134,7 +137,7 @@ export function CommentsPanel({
             rows={3}
             maxLength={2000}
           />
-          <button disabled={!body.trim() || busy}>{busy ? 'Sending…' : 'Comment'}</button>
+          <Button type="submit" disabled={!body.trim() || busy}>{busy ? 'Sending…' : 'Comment'}</Button>
         </form>
       )}
     </aside>

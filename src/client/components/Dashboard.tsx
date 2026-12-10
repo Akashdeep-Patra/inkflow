@@ -1,43 +1,49 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useEffect } from 'react'
-import type { SceneMeta, Session, WorkspaceData } from '../../shared/types'
+import type { DashboardView } from '@/client/routes-types'
+import { SidebarMenu, SidebarMenuItem } from './SidebarMenu'
+import type { LibraryItem, SceneMeta, Session, WorkspaceData } from '../../shared/types'
 import { api } from '../api'
+import { download, renderSceneSvg, sceneThumbnail } from '../lib/render'
+import { backupFileName, backupToZip, parseBackupFromFolder, parseBackupZip, type BackupPayload } from '../lib/backup'
+import { canvasBackground, setTheme, type Theme } from '../lib/theme'
+import { useTheme } from '../lib/useTheme'
+import { getPreferences, setPreferences } from '../lib/preferences'
+import { useBooleanPreference } from '../lib/hooks'
 import { Icon } from './Icon'
 import { WelcomeTour } from './WelcomeTour'
 import { GuidedTour } from './GuidedTour'
 import type { TourStep } from './GuidedTour'
 import { Select, type SelectOption } from './Select'
 import { CommandPalette, type Command } from './CommandPalette'
-import { saveHandle, getSavedHandle } from '../storage/fileSystem'
 import { Menu } from './Menu'
 import { Input } from './Input'
-import { IconButton } from './IconButton'
 import { Tooltip } from './Tooltip'
-import { Card, CardContent, CardFooter } from './Card'
+import { Card, CardContent } from './Card'
 import { Banner } from './Banner'
-
-type View =
-  | { kind: 'all' }
-  | { kind: 'favorites' }
-  | { kind: 'collection'; id: string }
-  | { kind: 'team' }
-  | { kind: 'settings' }
-  | { kind: 'api' }
+import { Button } from './ui/button'
+import { IconButton } from './ui/icon-button'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
+import { Avatar, AvatarFallback } from './ui/avatar'
 
 export function Dashboard({
   session,
   data,
+  view,
+  onViewChange,
   onOpenScene,
   onRefresh,
   onWorkspaceChange,
 }: {
   session: Session
   data: WorkspaceData
+  view: DashboardView
+  onViewChange: (view: DashboardView) => void
   onOpenScene: (id: string) => void
   onRefresh: () => Promise<void> | void
   onWorkspaceChange: (id: string) => void
 }) {
-  const [view, setView] = useState<View>({ kind: 'all' })
+  const setView = onViewChange
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -45,6 +51,7 @@ export function Dashboard({
   const [creatingCollection, setCreatingCollection] = useState(false)
   const [collectionName, setCollectionName] = useState('')
   const [collectionQuery, setCollectionQuery] = useState('')
+  const [packQuery, setPackQuery] = useState('')
   const [renamingCollection, setRenamingCollection] = useState<{ id: string; name: string } | null>(null)
   const [sceneMenu, setSceneMenu] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
@@ -53,30 +60,33 @@ export function Dashboard({
   const [apiKeys, setApiKeys] = useState<Array<{ id: string; name: string; prefix: string; secret?: string }>>([])
   const [newKeyName, setNewKeyName] = useState('My key')
   const [logs, setLogs] = useState<Array<{ id: string; actorName: string; action: string; target: string; createdAt: number }>>([])
+  // Settings draft. Name and grid are workspace settings (IndexedDB).
+  // Theme is NOT kept here: it lives only in the live theme store
+  // (useTheme / setTheme), so this form can never show a stale value.
   const [settings, setSettings] = useState({
     name: data.workspace.name,
-    theme: data.settings.theme,
     grid: data.settings.gridSize,
   })
   const [settingsLoaded, setSettingsLoaded] = useState(false)
   useEffect(() => {
-    setSettings({ name: data.workspace.name, theme: data.settings.theme, grid: data.settings.gridSize })
-  }, [data.workspace.id, data.workspace.name, data.settings.theme, data.settings.gridSize])
+    setSettings({ name: data.workspace.name, grid: data.settings.gridSize })
+  }, [data.workspace.id, data.workspace.name, data.settings.gridSize])
   const [paletteOpen, setPaletteOpen] = useState(false)
-  const [showTour, setShowTour] = useState(() => !localStorage.getItem('inkflow.guidedTourSeen') && !!localStorage.getItem('inkflow.tourSeen'))
+  const [guidedTourSeen, setGuidedTourSeen] = useBooleanPreference('guidedTourSeen', false)
+  const [welcomeTourSeen, setWelcomeTourSeen] = useBooleanPreference('welcomeTourSeen', false)
+  const [showTour, setShowTour] = useState(false)
+  useEffect(() => {
+    if (welcomeTourSeen && !guidedTourSeen) setShowTour(true)
+  }, [welcomeTourSeen, guidedTourSeen])
   const [docsOpen, setDocsOpen] = useState(false)
-  const [hasFolder, setHasFolder] = useState<boolean | null>(null)
-  const [bannerDismissed, setBannerDismissed] = useState(() => localStorage.getItem('inkflow.storageBannerDismissed') === '1')
-  const [isDark, setIsDark] = useState(
-    typeof document !== 'undefined' && document.documentElement.classList.contains('theme-dark'),
-  )
-  useEffect(() => {
-    setIsDark(document.documentElement.classList.contains('theme-dark'))
-  }, [])
-  useEffect(() => {
-    void getSavedHandle().then((h) => setHasFolder(!!h))
-  }, [])
-
+  const restoreInputRef = useRef<HTMLInputElement>(null)
+  const [restoreOpen, setRestoreOpen] = useState(false)
+  const [thumbTick, setThumbTick] = useState(0)
+  const [theme, setAppTheme] = useTheme()
+  const isDark = theme === 'dark'
+  const themeRef = useRef(theme)
+  themeRef.current = theme
+  const redrawnForRef = useRef<string | null>(null)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
@@ -117,6 +127,7 @@ export function Dashboard({
       .filter((scene) => {
         if (view.kind === 'favorites' && !scene.favorite) return false
         if (view.kind === 'collection' && scene.collectionId !== view.id) return false
+        if (view.kind === 'others' && scene.collectionId !== null) return false
         if (term && !scene.title.toLowerCase().includes(term)) return false
         return true
       })
@@ -125,7 +136,7 @@ export function Dashboard({
 
   const activeCollection = view.kind === 'collection' ? data.collections.find((c) => c.id === view.id) : null
   const heading =
-    view.kind === 'favorites' ? 'Favorites' : view.kind === 'collection' ? activeCollection?.name ?? 'Collection' : 'All scenes'
+    view.kind === 'favorites' ? 'Favorites' : view.kind === 'collection' ? activeCollection?.name ?? 'Collection' : view.kind === 'others' ? 'Others' : 'All scenes'
 
   async function createScene() {
     await run(async () => {
@@ -152,6 +163,119 @@ export function Dashboard({
       await api.renameCollection(id, value)
       setRenamingCollection(null)
     }, 'Collection renamed.')
+  }
+
+  const packs = useMemo(() => {
+    const term = packQuery.trim().toLowerCase()
+    return data.libraries.filter((item) => !term || item.name.toLowerCase().includes(term))
+  }, [data.libraries, packQuery])
+
+  async function usePack(item: LibraryItem) {
+    await run(async () => {
+      const elements = item.elements.map((el) => ({ ...el, id: crypto.randomUUID() }))
+      // Give the new card a picture right away, so it never opens as a blank card.
+      const thumbnail = await sceneThumbnail(elements, canvasBackground())
+      const result = await api.createScene({ title: item.name, thumbnail, content: { elements, appState: {} } })
+      onOpenScene(result.scene.id)
+    })
+  }
+
+  async function removePack(item: LibraryItem) {
+    if (!confirm(`Delete “${item.name}” from the shapes library?`)) return
+    await run(async () => {
+      await api.deleteLibrary(item.id)
+    }, 'Shape pack deleted.')
+  }
+
+  // Card pictures are baked images, so they must be redrawn for the theme on
+  // screen. The guard is per session, never a stored flag: one bad save used
+  // to poison localStorage and pictures stayed wrong forever. Redraw when the
+  // theme last baked differs from the live theme, then remember this session.
+  const stampThumbnailTheme = useCallback(async () => {
+    const want = themeRef.current
+    const background = canvasBackground()
+    for (const scene of data.scenes) {
+      try {
+        const full = await api.scene(scene.id)
+        const thumbnail = await sceneThumbnail(full.scene.content.elements, background)
+        if (!thumbnail) continue
+        await api.updateScene(scene.id, { thumbnail })
+      } catch {
+        /* keep the old picture */
+      }
+    }
+    if (themeRef.current !== want) return false
+    redrawnForRef.current = want
+    await onRefresh()
+    setThumbTick((value) => value + 1)
+    return true
+  }, [data.scenes, onRefresh])
+
+  useEffect(() => {
+    if (!data.scenes.length) return
+    if (redrawnForRef.current === theme) return
+    let live = true
+    const timer = window.setTimeout(() => {
+      void stampThumbnailTheme().then((ok) => {
+        if (ok && live) setThumbTick((value) => value + 1)
+      })
+    }, 400)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [data.scenes, stampThumbnailTheme, theme])
+
+  async function createBackup() {
+    await run(async () => {
+      const payload = await api.exportBackup()
+      const { blob, manifest } = await backupToZip(payload)
+      download(backupFileName(), blob, 'application/zip')
+      flash(`Backup saved: ${manifest.counts.scenes} scenes, ${manifest.counts.libraries} shape packs.`)
+    })
+  }
+
+  async function restoreBackup(payload: BackupPayload, from: string) {
+    if (!confirm(`Restore ${from}? This replaces all local scenes, shapes and settings.`)) return
+    let restored = 0
+    let done = false
+    await run(async () => {
+      const result = await api.restoreBackup(payload)
+      restored = result.scenes
+      done = true
+    })
+    if (!done) return
+    flash(`Restored ${restored} scenes. Reloading…`)
+    window.setTimeout(() => window.location.reload(), 900)
+  }
+
+  async function restoreFromZip(file: File) {
+    try {
+      const payload = await parseBackupZip(file)
+      await restoreBackup(payload, 'this backup')
+    } catch (e) {
+      flash(e instanceof Error ? e.message : 'Could not read the backup.')
+    }
+  }
+
+  async function restoreFromFolder() {
+    try {
+      const handle = await (window as any).showDirectoryPicker()
+      const payload = await parseBackupFromFolder(handle)
+      await restoreBackup(payload, 'this folder')
+    } catch (e) {
+      if ((e as Error)?.name !== 'AbortError') flash(e instanceof Error ? e.message : 'Could not read that folder.')
+    }
+  }
+
+  function restoreZip() {
+    setRestoreOpen(false)
+    restoreInputRef.current?.click()
+  }
+
+  function restoreFolder() {
+    setRestoreOpen(false)
+    void restoreFromFolder()
   }
 
   async function toggleFavorite(scene: SceneMeta) {
@@ -182,7 +306,6 @@ export function Dashboard({
   function openSettings() {
     setSettings({
       name: data.workspace.name,
-      theme: data.settings.theme,
       grid: data.settings.gridSize,
     })
     setSettingsLoaded(true)
@@ -193,7 +316,7 @@ export function Dashboard({
     await run(async () => {
       await api.updateWorkspace({
         name: settings.name,
-        theme: settings.theme,
+        theme,
         gridSize: settings.grid,
       })
     }, 'Settings saved.')
@@ -205,12 +328,15 @@ export function Dashboard({
     // Actions
     { id: 'newscene', label: 'New scene', hint: 'Create a blank scene', keywords: 'create new scene add', icon: 'plus', group: 'Actions', shortcut: 'N', action: () => { void (async () => { const r = await api.createScene({ title: 'Untitled' }); onOpenScene?.(r.scene.id) })() } },
     { id: 'newcollection', label: 'New collection', hint: 'Create a collection', keywords: 'create collection folder', icon: 'folder', group: 'Actions', action: () => setCreatingCollection(true) },
-    { id: 'toggletheme', label: isDark ? 'Switch to light mode' : 'Switch to dark mode', hint: 'Toggle appearance', keywords: 'theme dark light mode', icon: isDark ? 'sun' : 'moon', group: 'Actions', shortcut: 'T', action: () => { const next = isDark ? 'light' : 'dark'; localStorage.setItem('excalidraw.theme', next); document.documentElement.classList.toggle('theme-dark', next === 'dark'); setIsDark(next === 'dark') } },
+    { id: 'toggletheme', label: isDark ? 'Switch to light mode' : 'Switch to dark mode', hint: 'Toggle appearance', keywords: 'theme dark light mode', icon: isDark ? 'sun' : 'moon', group: 'Actions', shortcut: 'T', action: () => setAppTheme(isDark ? 'light' : 'dark') },
     { id: 'docs', label: 'Documentation', hint: 'Shortcuts and reference', keywords: 'help docs shortcuts', icon: 'keyboard', group: 'Actions', shortcut: '?', action: () => setDocsOpen(true) },
+    { id: 'createbackup', label: 'Create backup', hint: 'ZIP of all local data', keywords: 'backup export save zip all data', icon: 'archive', group: 'Backup', action: () => void createBackup() },
+    { id: 'restorebackup', label: 'Restore backup', hint: 'From a ZIP file or a folder', keywords: 'restore import backup zip folder', icon: 'upload', group: 'Backup', action: () => setRestoreOpen(true) },
     { id: 'palette', label: 'Command palette', hint: 'This palette', keywords: 'command palette search', icon: 'search', group: 'Actions', shortcut: '⌘K', action: () => setPaletteOpen(true) },
     // Views
     { id: 'viewall', label: 'All scenes', hint: `${data.scenes.length} scenes`, keywords: 'view all scenes', icon: 'grid', group: 'Views', action: () => setView({ kind: 'all' }) },
     { id: 'viewfav', label: 'Favorites', hint: `${data.scenes.filter((s) => s.favorite).length} scenes`, keywords: 'view favorites starred', icon: 'star', group: 'Views', action: () => setView({ kind: 'favorites' }) },
+    { id: 'viewshapes', label: 'Shapes library', hint: `${data.libraries.length} shape packs`, keywords: 'shapes library saved packs reuse', icon: 'library', group: 'Views', action: () => setView({ kind: 'shapes' }) },
     { id: 'viewsettings', label: 'Settings', hint: 'App settings', keywords: 'settings preferences', icon: 'settings', group: 'Views', action: () => openSettings() },
     { id: 'viewteam', label: 'Team', hint: 'Local workspace', keywords: 'team people', icon: 'team', group: 'Views', action: () => setView({ kind: 'team' }) },
     { id: 'viewdev', label: 'Developer', hint: 'Local storage info', keywords: 'developer storage', icon: 'code', group: 'Views', action: () => setView({ kind: 'api' }) },
@@ -246,42 +372,54 @@ export function Dashboard({
   ]
 
   return (
-    <div className="dashboard">
-      <aside className="sidebar" data-tour="sidebar">
-        <div className="brand">
-          <span className="brand-mark">
+    <div className="grid min-h-screen grid-cols-[248px_minmax(0,1fr)] bg-background">
+      <aside className="sticky top-0 flex h-screen flex-col gap-4 overflow-y-auto border-r border-side-line bg-side-bg px-3.5 py-[18px]" data-tour="sidebar">
+        <div className="flex items-center gap-[9px] px-2">
+          <span className="grid place-items-center text-accent">
             <img src="/icons/icon-32.png" alt="Inkflow" width="26" height="26" style={{ borderRadius: '50%' }} />
           </span>
-          <span className="brand-name">Inkflow</span>
+          <span className="text-lg font-semibold tracking-[-0.02em] text-side-fg-strong">Inkflow</span>
           <Tooltip label={isDark ? 'Switch to light mode' : 'Switch to dark mode'} side="bottom">
-            <button
-              className="icon-button"
+            <IconButton
+              variant="default"
+              size="lg"
               data-tour="theme"
               title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
               aria-label="Toggle dark mode"
-              onClick={() => {
-                const next = isDark ? 'light' : 'dark'
-                localStorage.setItem('excalidraw.theme', next)
-                document.documentElement.classList.toggle('theme-dark', next === 'dark')
-                setIsDark(next === 'dark')
-              }}
+              onClick={() => setAppTheme(isDark ? 'light' : 'dark')}
             >
               <Icon name={isDark ? 'sun' : 'moon'} size={18} />
-            </button>
+            </IconButton>
           </Tooltip>
         </div>
 
-        <nav className="side-nav">
-          <button className={view.kind === 'all' ? 'active' : ''} onClick={() => setView({ kind: 'all' })}>
-            <Icon name="grid" /> All scenes <span className="count">{data.scenes.length}</span>
+        <nav className="flex flex-col gap-0.5 [&>button]:flex [&>button]:items-center [&>button]:gap-[9px] [&>button]:rounded-[9px] [&>button]:px-2.5 [&>button]:py-2 [&>button]:text-left [&>button]:text-[13.5px] [&>button]:font-medium [&>button]:text-side-fg [&>button]:transition-colors [&>button:hover]:bg-side-hover [&>button:hover]:text-side-fg-strong [&>button[data-active=true]]:bg-side-active [&>button[data-active=true]]:font-semibold [&>button[data-active=true]]:text-side-active-fg [&_svg]:text-side-icon [&>button[data-active=true]_svg]:text-side-active-icon">
+          <button data-active={view.kind === 'all'} onClick={() => setView({ kind: 'all' })}>
+            <Icon name="grid" /> All scenes
+            {data.scenes.length > 0 && (
+              <span className="ml-auto rounded-full bg-side-chip px-[7px] py-px text-[10.5px] leading-[1.5] font-medium whitespace-nowrap text-side-chip-foreground">{data.scenes.length} {data.scenes.length === 1 ? 'scene' : 'scenes'}</span>
+            )}
           </button>
-          <button className={view.kind === 'favorites' ? 'active' : ''} onClick={() => setView({ kind: 'favorites' })}>
-            <Icon name="star" /> Favorites <span className="count">{data.scenes.filter((s) => s.favorite).length}</span>
+          <button data-active={view.kind === 'favorites'} onClick={() => setView({ kind: 'favorites' })}>
+            <Icon name="star" /> Favorites
+            {data.scenes.filter((s) => s.favorite).length > 0 && (
+              <span className="ml-auto rounded-full bg-side-chip px-[7px] py-px text-[10.5px] leading-[1.5] font-medium whitespace-nowrap text-side-chip-foreground">
+                {data.scenes.filter((s) => s.favorite).length} favorite{data.scenes.filter((s) => s.favorite).length === 1 ? '' : 's'}
+              </span>
+            )}
+          </button>
+          <button data-active={view.kind === 'shapes'} onClick={() => setView({ kind: 'shapes' })}>
+            <Icon name="library" /> Shapes
+            {data.libraries.length > 0 && (
+              <span className="ml-auto rounded-full bg-side-chip px-[7px] py-px text-[10.5px] leading-[1.5] font-medium whitespace-nowrap text-side-chip-foreground">
+                {data.libraries.length} pack{data.libraries.length === 1 ? '' : 's'}
+              </span>
+            )}
           </button>
         </nav>
 
-        <div className="side-section" data-tour="collections">
-          <div className="side-section-head">
+        <div className="flex flex-col" data-tour="collections">
+          <div className="flex items-center justify-between px-[9px] pt-0 pb-1.5 text-[10.5px] font-semibold tracking-[0.08em] text-side-icon uppercase">
             <span>Collections</span>
             {isAdmin && (
               <Tooltip label="New collection" side="right">
@@ -292,44 +430,57 @@ export function Dashboard({
             )}
           </div>
           {creatingCollection && (
-            <form className="new-collection" onSubmit={(e) => void createCollection(e)}>
+            <form className="flex gap-1.5 px-1 pt-1 pb-2 [&_input]:flex-1 [&_button]:rounded-md [&_button]:bg-accent [&_button]:px-2.5 [&_button]:text-xs [&_button]:text-white" onSubmit={(e) => void createCollection(e)}>
               <Input autoFocus value={collectionName} onChange={(e) => setCollectionName(e.target.value)} placeholder="Collection name" maxLength={60} />
               <button disabled={busy || !collectionName.trim()}>Add</button>
             </form>
           )}
           {data.collections.length > 4 && (
-            <label className="collection-search">
+            <label className="mb-1.5 flex items-center gap-1.5 px-0.5 [&_input]:h-7 [&_input]:flex-1 [&_input]:text-xs">
               <Icon name="search" size={13} />
               <Input value={collectionQuery} onChange={(e) => setCollectionQuery(e.target.value)} placeholder="Search collections" />
             </label>
           )}
-          <div className="collection-list">
-            {data.collections.length === 0 && <p className="muted tiny">No collections yet.</p>}
+          <div className="flex max-h-80 w-full flex-col gap-px overflow-y-auto">
+            {data.collections.length === 0 && <p className="text-muted text-[11.5px]">No collections yet.</p>}
             {data.collections
               .filter((c) => c.name.toLowerCase().includes(collectionQuery.trim().toLowerCase()))
               .map((collection) => (
-              <div key={collection.id} className={`collection-row ${view.kind === 'collection' && view.id === collection.id ? 'active' : ''}`}>
+              <div key={collection.id} className={`flex w-full items-center rounded-[9px] pr-1 hover:bg-side-hover${view.kind === 'collection' && view.id === collection.id ? ' bg-side-active [&_.collection-name]:text-side-active-fg [&_.collection-name]:font-semibold' : ''}`}>
                 {renamingCollection?.id === collection.id ? (
-                  <form className="rename-form inline" onSubmit={(e) => { e.preventDefault(); void renameCollection(collection.id, renamingCollection.name) }}>
+                  <form className="absolute inset-x-0 bottom-0 flex gap-1.5 border-t border-line bg-paper p-2.5 [&_input]:flex-1 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-line [&_input]:px-[9px] [&_input]:py-[7px] [&_input]:text-[13px] [&_button]:rounded-md [&_button]:bg-accent [&_button]:px-3 [&_button]:text-xs [&_button]:text-white flex" onSubmit={(e) => { e.preventDefault(); void renameCollection(collection.id, renamingCollection.name) }}>
                     <Input autoFocus value={renamingCollection.name} onChange={(e) => setRenamingCollection({ id: collection.id, name: e.target.value })} maxLength={60} />
                     <button disabled={busy || !renamingCollection.name.trim()}>Save</button>
-                    <button type="button" className="ghost tiny" onClick={() => setRenamingCollection(null)}>Cancel</button>
+                    <button type="button" className="inline-flex h-6 shrink-0 items-center justify-center gap-1.5 rounded-md px-[7px] text-xs whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setRenamingCollection(null)}>Cancel</button>
                   </form>
                 ) : (
                   <>
-                    <button className="collection-name" onClick={() => setView({ kind: 'collection', id: collection.id })}>
+                    <button className="flex min-w-0 flex-1 items-center gap-2 px-[9px] py-2 text-left text-[13px] font-medium text-side-fg hover:text-side-fg-strong [&_svg]:shrink-0 [&_svg]:text-side-icon" onClick={() => setView({ kind: 'collection', id: collection.id })}>
                       <Icon name="folder" size={15} /> {collection.name}
-                      <span className="count">{collection.sceneCount}</span>
+                      {collection.sceneCount > 0 && (
+                        <span className="ml-auto rounded-full bg-side-chip px-[7px] py-px text-[10.5px] leading-[1.5] font-medium whitespace-nowrap text-side-chip-foreground">
+                          {collection.sceneCount} scene{collection.sceneCount === 1 ? '' : 's'}
+                        </span>
+                      )}
                     </button>
                     {isAdmin && (
-                      <>
-                        <button className="icon-button tiny" title="Rename collection" onClick={() => setRenamingCollection({ id: collection.id, name: collection.name })}>
-                          <Icon name="text" size={13} />
-                        </button>
-                        <button
-                          className="icon-button tiny"
-                          title="Delete collection"
-                          onClick={() => {
+                      <SidebarMenu
+                        trigger={
+                          <IconButton variant="ghost" size="sm" className="rounded-full opacity-60 hover:opacity-100" title="Collection actions" aria-label="Collection actions">
+                            <Icon name="dots" size={15} />
+                          </IconButton>
+                        }
+                      >
+                        <SidebarMenuItem
+                          icon={<Icon name="edit" size={14} />}
+                          onSelect={() => setRenamingCollection({ id: collection.id, name: collection.name })}
+                        >
+                          Rename
+                        </SidebarMenuItem>
+                        <SidebarMenuItem
+                          icon={<Icon name="trash" size={14} />}
+                          danger
+                          onSelect={() => {
                             if (!confirm(`Delete collection “${collection.name}”? Scenes stay in All scenes.`)) return
                             void run(async () => {
                               await api.deleteCollection(collection.id)
@@ -337,194 +488,204 @@ export function Dashboard({
                             }, 'Collection deleted.')
                           }}
                         >
-                          <Icon name="trash" size={13} />
-                        </button>
-                      </>
+                          Delete
+                        </SidebarMenuItem>
+                      </SidebarMenu>
                     )}
                   </>
                 )}
               </div>
             ))}
+            <div className={`flex w-full items-center rounded-[9px] pr-1 hover:bg-side-hover${view.kind === 'others' ? ' bg-side-active' : ''}`}>
+              <button
+                className={`flex min-w-0 flex-1 items-center gap-2 px-[9px] py-2 text-left text-[13px] font-medium text-side-fg hover:text-side-fg-strong [&_svg]:shrink-0 [&_svg]:text-side-icon${view.kind === 'others' ? ' bg-side-active' : ''}`}
+                onClick={() => setView({ kind: 'others' })}
+              >
+                <Icon name="folder" size={15} /> Others
+                {data.scenes.filter((s) => s.collectionId === null).length > 0 && (
+                  <span className="ml-auto rounded-full bg-side-chip px-[7px] py-px text-[10.5px] leading-[1.5] font-medium whitespace-nowrap text-side-chip-foreground">
+                    {data.scenes.filter((s) => s.collectionId === null).length} scene
+                    {data.scenes.filter((s) => s.collectionId === null).length === 1 ? '' : 's'}
+                  </span>
+                )}
+              </button>
+            </div>
           </div>
         </div>
 
-        <div className="side-bottom">
-          <button className={view.kind === 'team' ? 'active' : ''} onClick={() => void openTeam()}>
+        <div className="mt-auto flex flex-col gap-0.5 border-t border-side-line pt-2.5 [&>button]:flex [&>button]:items-center [&>button]:gap-[9px] [&>button]:rounded-[9px] [&>button]:px-2.5 [&>button]:py-2 [&>button]:text-left [&>button]:text-[13.5px] [&>button]:font-medium [&>button]:text-side-fg [&>button]:transition-colors [&>button:hover]:bg-side-hover [&>button:hover]:text-side-fg-strong [&>button[data-active=true]]:bg-side-active [&>button[data-active=true]]:font-semibold [&>button[data-active=true]]:text-side-active-fg [&_svg]:text-side-icon [&>button[data-active=true]_svg]:text-side-active-icon">
+          <button onClick={() => void createBackup()} disabled={busy}>
+            <Icon name="download" /> Create backup
+          </button>
+          <div className="relative">
+            <button className="" onClick={() => setRestoreOpen((v) => !v)} disabled={busy}>
+              <Icon name="upload" /> Restore backup <Icon name="chevDown" size={14} />
+            </button>
+            {restoreOpen && (
+              <div className="min-w-[190px] rounded-[10px] border border-line bg-paper p-[5px] shadow-[0_14px_34px_-12px_rgba(20,20,30,0.28)] absolute bottom-[calc(100%+6px)] left-0 z-40 min-w-[200px]" onClick={(e) => e.stopPropagation()}>
+                <button type="button" className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => restoreZip()}>
+                  <Icon name="archive" size={15} /> Backup ZIP file
+                </button>
+                <button type="button" className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => restoreFolder()}>
+                  <Icon name="folder" size={15} /> Backup folder
+                </button>
+              </div>
+            )}
+          </div>
+          <button data-active={view.kind === 'team'} onClick={() => void openTeam()}>
             <Icon name="team" /> Team
           </button>
-          <button className={view.kind === 'api' ? 'active' : ''} onClick={() => void loadApiKeys()}>
+          <button data-active={view.kind === 'api'} onClick={() => void loadApiKeys()}>
             <Icon name="code" /> Developer
           </button>
-          <button className={view.kind === 'settings' ? 'active' : ''} onClick={openSettings}>
+          <button data-active={view.kind === 'settings'} onClick={openSettings}>
             <Icon name="settings" /> Settings
           </button>
         </div>
 
-        <div className="account-box">
-          <span className="avatar">{session.user?.name?.slice(0, 1).toUpperCase() || 'Y'}</span>
+        <div className="flex items-center gap-[9px] border-t border-side-line px-1.5 pt-2.5 pb-1 [&_strong]:text-side-fg-strong [&_.text-muted]:text-side-icon">
+          <Avatar className="size-7 border-2 border-paper"><AvatarFallback className="bg-accent text-white">{session.user?.name?.slice(0, 1).toUpperCase() || 'Y'}</AvatarFallback></Avatar>
           <div>
             <strong>{session.user?.name || 'Local preview'}</strong>
-            <span className="muted tiny">{session.user?.email || 'Stored on this device'}</span>
+            <span className="text-muted text-[11.5px]">{session.user?.email || 'Stored on this device'}</span>
           </div>
           {session.mode === 'freebuff' ? (
             <form method="post" action="/auth/freebuff/signout">
-              <button className="ghost tiny" title="Sign out">Sign out</button>
+              <button className="inline-flex h-6 shrink-0 items-center justify-center gap-1.5 rounded-md px-[7px] text-xs whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" title="Sign out">Sign out</button>
             </form>
           ) : (
-            <span className="badge">Local</span>
+            <span className="inline-flex items-center gap-[5px] rounded-full bg-surface px-[9px] py-1 text-[11.5px] whitespace-nowrap text-muted">Local</span>
           )}
         </div>
       </aside>
 
-      <main className="dash-main">
-        {(view.kind === 'all' || view.kind === 'favorites' || view.kind === 'collection') && (
+      <main className="min-w-0 px-10 pt-[30px] pb-[50px]">
+        {(view.kind === 'all' || view.kind === 'favorites' || view.kind === 'collection' || view.kind === 'others') && (
           <>
-            <header className="dash-head">
+            <header className="mb-6 flex flex-wrap items-end justify-between gap-5 [&_h1]:text-[27px] [&_h1]:font-semibold [&_p]:mt-[3px]">
               <div>
                 <h1>{heading}</h1>
-                <p className="muted small">{scenes.length} scene{scenes.length === 1 ? '' : 's'} · saved on this device</p>
+                <p className="text-muted text-xs">{scenes.length} scene{scenes.length === 1 ? '' : 's'} · saved on this device</p>
               </div>
-              <div className="dash-actions">
+              <div className="flex flex-wrap items-center gap-2">
                 <Tooltip label="Documentation (?)" side="bottom">
-                  <button className="icon-button" title="Documentation (?)" aria-label="Documentation" onClick={() => setDocsOpen(true)}>
+                  <IconButton variant="default" size="lg" title="Documentation (?)" aria-label="Documentation" onClick={() => setDocsOpen(true)}>
                     <Icon name="keyboard" />
-                  </button>
+                  </IconButton>
                 </Tooltip>
                 <Tooltip label="Command palette (Cmd/Ctrl+K)" side="bottom">
-                  <button className="icon-button" data-tour="command-palette" title="Command palette (Cmd/Ctrl+K)" aria-label="Command palette" onClick={() => setPaletteOpen(true)}>
+                  <IconButton variant="default" size="lg" data-tour="command-palette" title="Command palette (Cmd/Ctrl+K)" aria-label="Command palette" onClick={() => setPaletteOpen(true)}>
                     <Icon name="search" />
-                  </button>
+                  </IconButton>
                 </Tooltip>
-                <label className="search-box" data-tour="search">
+                <label className="flex h-9 min-h-9 items-center gap-2 rounded-md border border-line bg-paper px-3 text-muted shadow-sm transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-ring [&_input]:border-0 [&_input]:bg-transparent [&_input]:shadow-none [&_input]:focus-visible:ring-0" data-tour="search">
                   <Icon name="search" size={16} />
                   <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search scenes" />
                 </label>
                 {canEdit(data.workspace.role) && (
-                  <button className="primary" data-tour="new-scene" onClick={() => void createScene()} disabled={busy}>
+                  <Button data-tour="new-scene" onClick={() => void createScene()} disabled={busy}>
                     <Icon name="plus" /> New scene
-                  </button>
+                  </Button>
                 )}
               </div>
             </header>
 
-            {error && <p role="alert" className="error">{error}</p>}
-            {notice && <div className="toast inline">{notice}</div>}
+            {error && <p role="alert" className="rounded-[10px] border border-danger-soft bg-danger-soft px-3.5 py-2.5 text-[13px] text-destructive">{error}</p>}
+            {notice && <div className="fixed bottom-[74px] left-1/2 z-[120] -translate-x-1/2 rounded-full border border-foreground/80 bg-foreground px-4 py-[9px] text-xs font-medium whitespace-nowrap text-paper shadow-[0_12px_26px_-12px_rgba(0,0,0,0.5)] flex">{notice}</div>}
 
             {scenes.length === 0 ? (
-              <div className="empty-state">
-                <span className="empty-illustration">
+              <div className="rounded-[18px] border border-dashed border-line bg-paper px-5 py-[60px] text-center [&_h2]:mb-1.5 [&_h2]:text-xl [&_p]:mb-[18px] [&_p]:text-[13.5px]">
+                <span className="mb-3.5 inline-grid size-[78px] place-items-center rounded-[22px] bg-accent-soft text-accent">
                   <Icon name="flow" size={40} />
                 </span>
                 <h2>{query ? 'No scenes match your search' : 'Draw your first idea'}</h2>
-                <p className="muted">Create a scene, add shapes, and export to share.</p>
+                <p className="text-muted">Create a scene, add shapes, and export to share.</p>
                 {canEdit(data.workspace.role) && (
-                  <button className="primary" onClick={() => void createScene()}><Icon name="plus" /> New scene</button>
+                  <Button onClick={() => void createScene()}><Icon name="plus" /> New scene</Button>
                 )}
               </div>
             ) : (
               <>
-                {hasFolder === false && !bannerDismissed && (
-                  <Banner
-                    variant="warning"
-                    icon={<Icon name="folder" size={16} />}
-                    onDismiss={() => {
-                      localStorage.setItem('inkflow.storageBannerDismissed', '1')
-                      setBannerDismissed(true)
-                    }}
-                    action={
-                      <button className="primary" onClick={async () => {
-                        try {
-                          const handle = await (window as any).showDirectoryPicker()
-                          await saveHandle(handle)
-                          setHasFolder(true)
-                          flash('Storage folder set. Reload to use it.')
-                        } catch (e) {
-                          if ((e as Error)?.name !== 'AbortError') flash('Could not set folder.')
-                        }
-                      }}><Icon name="folder" size={14} /> Choose storage folder</button>
-                    }
-                  >
-                    <p>Your data is currently stored in the browser. Choose a folder on disk to keep it in an <code>inkflow</code> folder.</p>
-                  </Banner>
-                )}
-                <div className="scene-grid">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-4">
                 {scenes.map((scene) => (
-                  <Card key={scene.id} className="scene-card">
-                    <button className="scene-thumb" onClick={() => onOpenScene(scene.id)} title={`Open ${scene.title}`}>
+                  <Card key={scene.id} className="group relative overflow-hidden rounded-[14px] border border-line bg-card shadow-sm transition-all hover:-translate-y-px hover:border-accent-soft hover:shadow-[0_12px_30px_-18px_rgba(42,35,24,0.18)]">
+                    <button className="relative block aspect-[16/10] w-full overflow-hidden rounded-t-[14px] bg-canvas p-0 leading-[0]" onClick={() => onOpenScene(scene.id)} title={`Open ${scene.title}`}>
                       {scene.thumbnail ? (
-                        <img src={scene.thumbnail} alt="" />
+                        <img key={`${scene.id}-${thumbTick}`} src={scene.thumbnail} alt="" />
                       ) : (
-                        <span className="thumb-placeholder"><Icon name="flow" size={28} /></span>
+                        <span className="absolute inset-0 grid place-items-center text-muted"><Icon name="flow" size={28} /></span>
                       )}
                     </button>
-                    <CardContent className="scene-info">
-                      <div className="scene-name-row">
-                        <button className="scene-name" onClick={() => onOpenScene(scene.id)}>{scene.title}</button>
-                      </div>
-                      <div className="scene-meta">
-                        <span>{scene.elementCount} elements</span>
-                        <span>·</span>
-                        <span>{relativeTime(scene.updatedAt)}</span>
-                        {scene.shared && <span className="mini-badge"><Icon name="link" size={11} /> shared</span>}
-                      </div>
-                    </CardContent>
-                    <CardFooter className="scene-card-footer">
-                      <div className="scene-card-actions">
-                        <Tooltip label={scene.favorite ? 'Remove favorite' : 'Add favorite'} side="top">
-                          <IconButton
-                            variant="ghost"
-                            size="sm"
-                            className={`star ${scene.favorite ? 'on' : ''}`}
-                            title={scene.favorite ? 'Remove favorite' : 'Add favorite'}
-                            onClick={() => void toggleFavorite(scene)}
+                    <CardContent className="bg-paper px-[13px] pt-3 pb-3.5">
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="min-w-0 flex-1 p-0">
+                          <div className="flex items-center gap-1.5">
+                            <button className="flex-1 overflow-hidden rounded-md px-0 py-0.5 text-left text-[13.5px] font-medium whitespace-nowrap text-ellipsis" onClick={() => onOpenScene(scene.id)}>{scene.title}</button>
+                          </div>
+                          <div className="mt-[3px] flex flex-wrap items-center gap-[5px] text-[11.5px] text-muted">
+                            <span>{scene.elementCount} elements</span>
+                            <span>·</span>
+                            <span>{relativeTime(scene.updatedAt)}</span>
+                            {scene.shared && <span className="inline-flex items-center gap-[3px] rounded-full bg-accent-soft px-1.5 py-px text-accent"><Icon name="link" size={11} /> shared</span>}
+                          </div>
+                        </div>
+                        <div className="inline-flex shrink-0 items-center gap-1 [&_button]:size-7 [&_button]:border-transparent [&_button]:bg-transparent [&_button]:shadow-none">
+                          <Tooltip label={scene.favorite ? 'Remove favorite' : 'Add favorite'} side="top">
+                            <IconButton
+                              variant="ghost"
+                              size="sm"
+                              className={`${scene.favorite ? 'on' : ''}`}
+                              title={scene.favorite ? 'Remove favorite' : 'Add favorite'}
+                              onClick={() => void toggleFavorite(scene)}
+                            >
+                              <Icon name="star" size={14} />
+                            </IconButton>
+                          </Tooltip>
+                          <Menu
+                            trigger={({ onClick }) => (
+                              <Tooltip label="Scene actions" side="top">
+                                <IconButton variant="ghost" size="sm" title="Scene actions" onClick={onClick} aria-haspopup="menu">
+                                  <Icon name="dots" size={15} />
+                                </IconButton>
+                              </Tooltip>
+                            )}
                           >
-                            <Icon name="star" size={14} />
-                          </IconButton>
-                        </Tooltip>
-                        <Menu
-                          trigger={({ onClick }) => (
-                            <Tooltip label="Scene actions" side="top">
-                              <IconButton variant="ghost" size="sm" title="Scene actions" onClick={onClick} aria-haspopup="menu">
-                                <Icon name="dots" size={14} />
-                              </IconButton>
-                            </Tooltip>
-                          )}
-                        >
-                          <button className="menu-row" onClick={() => onOpenScene(scene.id)}><Icon name="edit" size={14} /> Open</button>
-                          <button className="menu-row" onClick={() => setRenaming({ id: scene.id, title: scene.title })}>
+                          <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => onOpenScene(scene.id)}><Icon name="edit" size={14} /> Open</button>
+                          <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => setRenaming({ id: scene.id, title: scene.title })}>
                             <Icon name="text" size={14} /> Rename
                           </button>
-                          <button className="menu-row" onClick={() => { void run(async () => { await api.duplicateScene(scene.id) }, 'Scene duplicated.') }}>
+                          <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { void run(async () => { await api.duplicateScene(scene.id) }, 'Scene duplicated.') }}>
                             <Icon name="copy" size={14} /> Duplicate
                           </button>
                           {scene.collectionId && (
-                            <button className="menu-row" onClick={() => { void run(async () => { await api.updateScene(scene.id, { collectionId: null }) }, 'Moved to All scenes.') }}>
+                            <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { void run(async () => { await api.updateScene(scene.id, { collectionId: null }) }, 'Moved to All scenes.') }}>
                               <Icon name="folder" size={14} /> Remove from collection
                             </button>
                           )}
                           {data.collections.length > 0 && (
                             <>
-                              <div className="menu-sep" />
+                              <div className="my-1 h-px bg-line" />
                               {data.collections.filter((c) => c.id !== scene.collectionId).map((collection) => (
-                                <button key={collection.id} className="menu-row" onClick={() => { void run(async () => { await api.updateScene(scene.id, { collectionId: collection.id }) }) }}>
+                                <button key={collection.id} className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { void run(async () => { await api.updateScene(scene.id, { collectionId: collection.id }) }) }}>
                                   <Icon name="folder" size={14} /> Move to {collection.name}
                                 </button>
                               ))}
                             </>
                           )}
-                          <div className="menu-sep" />
-                          <button className="menu-row danger" onClick={() => {
+                          <div className="my-1 h-px bg-line" />
+                          <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 text-destructive hover:bg-danger-soft hover:text-destructive" onClick={() => {
                             if (!confirm(`Delete “${scene.title}”?`)) return
                             void run(async () => { await api.deleteScene(scene.id) }, 'Scene deleted.')
                           }}>
                             <Icon name="trash" size={14} /> Delete
                           </button>
                         </Menu>
+                        </div>
                       </div>
-                    </CardFooter>
+                    </CardContent>
                     {renaming?.id === scene.id && (
                       <form
-                        className="rename-form"
+                        className="absolute inset-x-0 bottom-0 flex gap-1.5 border-t border-line bg-paper p-2.5 [&_input]:flex-1 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-line [&_input]:px-[9px] [&_input]:py-[7px] [&_input]:text-[13px] [&_button]:rounded-md [&_button]:bg-accent [&_button]:px-3 [&_button]:text-xs [&_button]:text-white"
                         onSubmit={(e) => {
                           e.preventDefault()
                           const value = renaming.title.trim()
@@ -547,38 +708,121 @@ export function Dashboard({
           </>
         )}
 
-        {view.kind === 'team' && (
-          <section className="dash-page">
-            <header className="dash-head">
+        {view.kind === 'shapes' && (
+          <section className="max-w-[980px]">
+            <header className="mb-6 flex flex-wrap items-end justify-between gap-5 [&_h1]:text-[27px] [&_h1]:font-semibold [&_p]:mt-[3px]">
               <div>
-                <h1>Local workspace</h1>
-                <p className="muted small">Inkflow runs on this device. There are no accounts or members.</p>
+                <h1>Shapes library</h1>
+                <p className="text-muted text-xs">
+                  {packs.length} shape pack{packs.length === 1 ? '' : 's'} · saved on this device
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex h-9 min-h-9 items-center gap-2 rounded-md border border-line bg-paper px-3 text-muted shadow-sm transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-ring [&_input]:border-0 [&_input]:bg-transparent [&_input]:shadow-none [&_input]:focus-visible:ring-0">
+                  <Icon name="search" size={16} />
+                  <Input value={packQuery} onChange={(e) => setPackQuery(e.target.value)} placeholder="Search shapes" />
+                </label>
+                {canEdit(data.workspace.role) && (
+                  <Button onClick={() => void createScene()} disabled={busy}>
+                    <Icon name="plus" /> New scene
+                  </Button>
+                )}
               </div>
             </header>
-            <div className="panel">
+            {error && <p role="alert" className="rounded-[10px] border border-danger-soft bg-danger-soft px-3.5 py-2.5 text-[13px] text-destructive">{error}</p>}
+            {notice && <div className="fixed bottom-[74px] left-1/2 z-[120] -translate-x-1/2 rounded-full border border-foreground/80 bg-foreground px-4 py-[9px] text-xs font-medium whitespace-nowrap text-paper shadow-[0_12px_26px_-12px_rgba(0,0,0,0.5)] flex">{notice}</div>}
+
+            {packs.length === 0 ? (
+              <div className="rounded-[18px] border border-dashed border-line bg-paper px-5 py-[60px] text-center [&_h2]:mb-1.5 [&_h2]:text-xl [&_p]:mb-[18px] [&_p]:text-[13.5px]">
+                <span className="mb-3.5 inline-grid size-[78px] place-items-center rounded-[22px] bg-accent-soft text-accent">
+                  <Icon name="library" size={40} />
+                </span>
+                <h2>{packQuery ? 'No shapes match your search' : 'No saved shapes yet'}</h2>
+                <p className="text-muted">Open a scene, select shapes, then press “Save selection” in the Shapes panel of the editor.</p>
+                {canEdit(data.workspace.role) && (
+                  <Button onClick={() => void createScene()}><Icon name="plus" /> New scene</Button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
+                {packs.map((item) => (
+                  <Card key={item.id} className="relative flex flex-col overflow-hidden rounded-[14px] border border-line bg-card shadow-sm transition-all hover:-translate-y-px hover:border-accent-soft hover:shadow-[0_12px_30px_-18px_rgba(42,35,24,0.18)] [&_.pack-thumb]:h-[132px] [&_.pack-thumb]:w-full [&_.pack-thumb]:rounded-t-[14px] [&_.pack-thumb]:rounded-b-none [&_.pack-thumb]:border-b [&_.pack-thumb]:border-line">
+                    <div
+                      className="grid h-10 w-[54px] flex-[0_0_auto] place-items-center overflow-hidden rounded-md bg-surface [&_svg]:block [&_svg]:size-full"
+                      title={`Preview of ${item.name}`}
+                      dangerouslySetInnerHTML={{
+                        __html: renderSceneSvg(item.elements, { background: 'transparent' }).svg,
+                      }}
+                    />
+                    <CardContent className="flex items-center gap-2 px-3.5 py-3 [&_.pack-info]:gap-0.5">
+                      <div className="flex min-w-0 flex-[1_1_auto] flex-col items-start gap-px p-0 text-left">
+                        <span className="max-w-full overflow-hidden text-xs font-semibold whitespace-nowrap text-ellipsis">{item.name}</span>
+                        <span className="text-[10.5px] text-muted">
+                          {item.elements.length} shape{item.elements.length === 1 ? '' : 's'} · {relativeTime(item.createdAt)}
+                        </span>
+                      </div>
+                      <Tooltip label="Add to a new scene" side="top">
+                        <IconButton
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Use ${item.name}`}
+                          title={`Use ${item.name}`}
+                          onClick={() => void usePack(item)}
+                        >
+                          <Icon name="plus" size={14} />
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip label="Delete shape pack" side="top">
+                        <IconButton
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Delete ${item.name}`}
+                          title={`Delete ${item.name}`}
+                          onClick={() => void removePack(item)}
+                        >
+                          <Icon name="trash" size={14} />
+                        </IconButton>
+                      </Tooltip>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {view.kind === 'team' && (
+          <section className="max-w-[980px]">
+            <header className="mb-6 flex flex-wrap items-end justify-between gap-5 [&_h1]:text-[27px] [&_h1]:font-semibold [&_p]:mt-[3px]">
+              <div>
+                <h1>Local workspace</h1>
+                <p className="text-muted text-xs">Inkflow runs on this device. There are no accounts or members.</p>
+              </div>
+            </header>
+            <div className="mb-[18px] rounded-[14px] border border-line bg-paper p-5 [&_h2]:mb-3.5 [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[15.5px] [&_h3]:mt-[18px] [&_h3]:mb-2 [&_h3]:text-xs [&_h3]:font-semibold [&_h3]:tracking-[0.05em] [&_h3]:text-muted [&_h3]:uppercase [&_input]:rounded-[9px] [&_input]:border [&_input]:border-line [&_input]:bg-paper [&_input]:px-2.5 [&_input]:py-2 [&_input]:text-[13px] [&_select]:rounded-[9px] [&_select]:border [&_select]:border-line [&_select]:bg-paper [&_select]:px-2.5 [&_select]:py-2 [&_select]:text-[13px]">
               <h2>How to share</h2>
-              <p className="muted small">Export a scene as JSON and send the file. The other person imports it in their Inkflow. There is no server and no live collaboration.</p>
+              <p className="text-muted text-xs">Export a scene as JSON and send the file. The other person imports it in their Inkflow. There is no server and no live collaboration.</p>
             </div>
-            <div className="panel">
+            <div className="mb-[18px] rounded-[14px] border border-line bg-paper p-5 [&_h2]:mb-3.5 [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[15.5px] [&_h3]:mt-[18px] [&_h3]:mb-2 [&_h3]:text-xs [&_h3]:font-semibold [&_h3]:tracking-[0.05em] [&_h3]:text-muted [&_h3]:uppercase [&_input]:rounded-[9px] [&_input]:border [&_input]:border-line [&_input]:bg-paper [&_input]:px-2.5 [&_input]:py-2 [&_input]:text-[13px] [&_select]:rounded-[9px] [&_select]:border [&_select]:border-line [&_select]:bg-paper [&_select]:px-2.5 [&_select]:py-2 [&_select]:text-[13px]">
               <h2>Storage</h2>
-              <p className="muted small">Use Settings to choose a folder on disk. Use the dashboard to import or export scenes.</p>
+              <p className="text-muted text-xs">Your data stays in this browser. Use Create backup to make one ZIP file with all data. Use Restore backup to load it on another device.</p>
             </div>
           </section>
         )}
 
         {view.kind === 'settings' && settingsLoaded && (
-          <section className="dash-page">
-            <header className="dash-head">
+          <section className="max-w-[980px]">
+            <header className="mb-6 flex flex-wrap items-end justify-between gap-5 [&_h1]:text-[27px] [&_h1]:font-semibold [&_p]:mt-[3px]">
               <div>
                 <h1>Settings</h1>
-                <p className="muted small">Workspace preferences and security.</p>
+                <p className="text-muted text-xs">Workspace preferences and security.</p>
               </div>
             </header>
-            {error && <p className="error">{error}</p>}
-            {notice && <div className="toast inline">{notice}</div>}
-            <div className="panel">
+            {error && <p className="rounded-[10px] border border-danger-soft bg-danger-soft px-3.5 py-2.5 text-[13px] text-destructive">{error}</p>}
+            {notice && <div className="fixed bottom-[74px] left-1/2 z-[120] -translate-x-1/2 rounded-full border border-foreground/80 bg-foreground px-4 py-[9px] text-xs font-medium whitespace-nowrap text-paper shadow-[0_12px_26px_-12px_rgba(0,0,0,0.5)] flex">{notice}</div>}
+            <div className="mb-[18px] rounded-[14px] border border-line bg-paper p-5 [&_h2]:mb-3.5 [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[15.5px] [&_h3]:mt-[18px] [&_h3]:mb-2 [&_h3]:text-xs [&_h3]:font-semibold [&_h3]:tracking-[0.05em] [&_h3]:text-muted [&_h3]:uppercase [&_input]:rounded-[9px] [&_input]:border [&_input]:border-line [&_input]:bg-paper [&_input]:px-2.5 [&_input]:py-2 [&_input]:text-[13px] [&_select]:rounded-[9px] [&_select]:border [&_select]:border-line [&_select]:bg-paper [&_select]:px-2.5 [&_select]:py-2 [&_select]:text-[13px]">
               <h2>General</h2>
-              <div className="form-grid">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3.5 [&_label]:flex [&_label]:flex-col [&_label]:gap-[5px] [&_label]:text-xs [&_label]:text-muted">
                 <label>
                   <span>Workspace name</span>
                   <Input value={settings.name} onChange={(e) => setSettings((s) => ({ ...s, name: e.target.value }))} maxLength={60} disabled={!isAdmin} />
@@ -587,8 +831,8 @@ export function Dashboard({
                   <span>Theme</span>
                   <Select
                     ariaLabel="Theme"
-                    value={settings.theme}
-                    onChange={(v) => setSettings((s) => ({ ...s, theme: v as 'light' | 'dark' }))}
+                    value={theme}
+                    onChange={(v) => setAppTheme(v as Theme)}
                     options={[
                       { value: 'light', label: 'Light' },
                       { value: 'dark', label: 'Dark' },
@@ -611,84 +855,103 @@ export function Dashboard({
                 </label>
               </div>
             </div>
-            <div className="panel">
-              <h2>Storage</h2>
-              <p className="muted small">Choose a folder on your computer to store your data. The app will read and write files in an <code>inkflow</code> folder inside it.</p>
-              <button className="ghost" onClick={async () => {
-                try {
-                  const handle = await (window as any).showDirectoryPicker()
-                  await saveHandle(handle)
-                  flash('Storage folder set. Reload to use it.')
-                } catch (e) {
-                  if ((e as Error)?.name !== 'AbortError') flash('Could not set folder.')
-                }
-              }}>
-                Choose storage folder
-              </button>
+            <div className="mb-[18px] rounded-[14px] border border-line bg-paper p-5 [&_h2]:mb-3.5 [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[15.5px] [&_h3]:mt-[18px] [&_h3]:mb-2 [&_h3]:text-xs [&_h3]:font-semibold [&_h3]:tracking-[0.05em] [&_h3]:text-muted [&_h3]:uppercase [&_input]:rounded-[9px] [&_input]:border [&_input]:border-line [&_input]:bg-paper [&_input]:px-2.5 [&_input]:py-2 [&_input]:text-[13px] [&_select]:rounded-[9px] [&_select]:border [&_select]:border-line [&_select]:bg-paper [&_select]:px-2.5 [&_select]:py-2 [&_select]:text-[13px]">
+              <h2>Backup</h2>
+              <p className="text-muted text-xs">A backup ZIP holds all local data: scenes, comments, shape packs, settings and preferences. It carries SHA-256 hashes, and the app checks them before a restore.</p>
+              <div className="flex flex-wrap gap-2 [&_button]:h-9 [&_button]:px-3">
+                <Button variant="ghost" size="lg" onClick={() => void createBackup()} disabled={busy}>
+                  <Icon name="download" size={15} /> Create backup ZIP
+                </Button>
+                <div className="relative">
+                  <Button variant="ghost" size="lg" onClick={() => setRestoreOpen((v) => !v)} disabled={busy}>
+                    <Icon name="upload" size={15} /> Restore backup <Icon name="chevDown" size={14} />
+                  </Button>
+                  {restoreOpen && (
+                    <div className="min-w-[190px] rounded-[10px] border border-line bg-paper p-[5px] shadow-[0_14px_34px_-12px_rgba(20,20,30,0.28)] absolute bottom-[calc(100%+6px)] left-0 z-40 min-w-[200px]" onClick={(e) => e.stopPropagation()}>
+                      <button type="button" className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => restoreZip()}>
+                        <Icon name="archive" size={15} /> Backup ZIP file
+                      </button>
+                      <button type="button" className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => restoreFolder()}>
+                        <Icon name="folder" size={15} /> Backup folder
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
-            <div className="panel">
+            <div className="mb-[18px] rounded-[14px] border border-line bg-paper p-5 [&_h2]:mb-3.5 [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[15.5px] [&_h3]:mt-[18px] [&_h3]:mb-2 [&_h3]:text-xs [&_h3]:font-semibold [&_h3]:tracking-[0.05em] [&_h3]:text-muted [&_h3]:uppercase [&_input]:rounded-[9px] [&_input]:border [&_input]:border-line [&_input]:bg-paper [&_input]:px-2.5 [&_input]:py-2 [&_input]:text-[13px] [&_select]:rounded-[9px] [&_select]:border [&_select]:border-line [&_select]:bg-paper [&_select]:px-2.5 [&_select]:py-2 [&_select]:text-[13px]">
               <h2>Local data</h2>
-              <p className="muted small">Your scenes are stored on this device. Nothing is sent to a server. Use the Storage panel above to keep data in a folder you control.</p>
-              <div className="lock-grid">
+              <p className="text-muted text-xs">Your scenes are stored on this device. Nothing is sent to a server. Use the Storage panel above to keep data in a folder you control.</p>
+              <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-2.5 [&_span]:flex [&_span]:items-center [&_span]:gap-[7px] [&_span]:rounded-[9px] [&_span]:border [&_span]:border-line [&_span]:px-[11px] [&_span]:py-[9px] [&_span]:text-xs [&_span]:text-muted">
                 <span><Icon name="lock" size={15} /> Stored on your device</span>
                 <span><Icon name="folder" size={15} /> Optional disk folder</span>
                 <span><Icon name="check" size={15} /> No account needed</span>
                 <span><Icon name="cloud" size={15} /> Works offline</span>
               </div>
             </div>
-            <div className="modal-actions">
-              <button className="primary" onClick={() => void saveSettings()} disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>
+            <div className="mt-[18px] flex justify-end gap-2">
+              <Button onClick={() => void saveSettings()} disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</Button>
             </div>
           </section>
         )}
 
         {view.kind === 'api' && (
-          <section className="dash-page">
-            <header className="dash-head">
+          <section className="max-w-[980px]">
+            <header className="mb-6 flex flex-wrap items-end justify-between gap-5 [&_h1]:text-[27px] [&_h1]:font-semibold [&_p]:mt-[3px]">
               <div>
                 <h1>Local storage</h1>
-                <p className="muted small">How your data is stored on this device.</p>
+                <p className="text-muted text-xs">How your data is stored on this device.</p>
               </div>
             </header>
-            <div className="panel">
+            <div className="mb-[18px] rounded-[14px] border border-line bg-paper p-5 [&_h2]:mb-3.5 [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[15.5px] [&_h3]:mt-[18px] [&_h3]:mb-2 [&_h3]:text-xs [&_h3]:font-semibold [&_h3]:tracking-[0.05em] [&_h3]:text-muted [&_h3]:uppercase [&_input]:rounded-[9px] [&_input]:border [&_input]:border-line [&_input]:bg-paper [&_input]:px-2.5 [&_input]:py-2 [&_input]:text-[13px] [&_select]:rounded-[9px] [&_select]:border [&_select]:border-line [&_select]:bg-paper [&_select]:px-2.5 [&_select]:py-2 [&_select]:text-[13px]">
               <h2>Storage location</h2>
-              <p className="muted small">Data is saved in your browser by default. You can choose a folder on disk in Settings so it lives in an <code>inkflow</code> folder you control.</p>
-              <p className="muted small">Each folder has a <code>manifest.json</code> with a SHA-256 hash of <code>index.json</code>. The app checks this hash before loading, so a corrupted or foreign folder is rejected.</p>
+              <p className="text-muted text-xs">Data is saved in your browser. A backup ZIP holds a full copy with SHA-256 hashes. The app checks the hashes before a restore, so a damaged or changed file is rejected.</p>
             </div>
-            <div className="panel">
+            <div className="mb-[18px] rounded-[14px] border border-line bg-paper p-5 [&_h2]:mb-3.5 [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[15.5px] [&_h3]:mt-[18px] [&_h3]:mb-2 [&_h3]:text-xs [&_h3]:font-semibold [&_h3]:tracking-[0.05em] [&_h3]:text-muted [&_h3]:uppercase [&_input]:rounded-[9px] [&_input]:border [&_input]:border-line [&_input]:bg-paper [&_input]:px-2.5 [&_input]:py-2 [&_input]:text-[13px] [&_select]:rounded-[9px] [&_select]:border [&_select]:border-line [&_select]:bg-paper [&_select]:px-2.5 [&_select]:py-2 [&_select]:text-[13px]">
               <h2>Export and import</h2>
-              <p className="muted small">Use Export in a scene to download it as JSON. Import is available from the dashboard. This is the way to move data between devices.</p>
+              <p className="text-muted text-xs">Use Export in a scene to save it as an <code>.inkflow</code> file. Use Create backup in the sidebar to move all data to another device as one ZIP, then Restore backup there.</p>
             </div>
-            <div className="panel">
+            <div className="mb-[18px] rounded-[14px] border border-line bg-paper p-5 [&_h2]:mb-3.5 [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[15.5px] [&_h3]:mt-[18px] [&_h3]:mb-2 [&_h3]:text-xs [&_h3]:font-semibold [&_h3]:tracking-[0.05em] [&_h3]:text-muted [&_h3]:uppercase [&_input]:rounded-[9px] [&_input]:border [&_input]:border-line [&_input]:bg-paper [&_input]:px-2.5 [&_input]:py-2 [&_input]:text-[13px] [&_select]:rounded-[9px] [&_select]:border [&_select]:border-line [&_select]:bg-paper [&_select]:px-2.5 [&_select]:py-2 [&_select]:text-[13px]">
               <h2>Welcome tour</h2>
-              <p className="muted small">Show the first-run walkthrough again.</p>
-              <button className="ghost" onClick={() => { localStorage.removeItem('inkflow.tourSeen'); window.location.reload() }}>Replay tour</button>
+              <p className="text-muted text-xs">Show the first-run walkthrough again.</p>
+              <Button variant="ghost" onClick={() => setWelcomeTourSeen(false)}>Replay tour</Button>
             </div>
           </section>
         )}
       </main>
+      <input
+        ref={restoreInputRef}
+        type="file"
+        accept=".zip,application/zip"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          if (file) void restoreFromZip(file)
+          event.target.value = ''
+        }}
+      />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={items} />
       <WelcomeTour onFinish={() => setShowTour(true)} />
       <GuidedTour
         open={showTour}
-        onClose={() => { localStorage.setItem('inkflow.guidedTourSeen', '1'); setShowTour(false) }}
+        onClose={() => { setGuidedTourSeen(true); setShowTour(false) }}
         steps={tourSteps}
       />
       {docsOpen && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setDocsOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-5 dark:bg-black/60" role="dialog" aria-modal="true" onClick={() => setDocsOpen(false)}>
+          <div className="max-h-[calc(100vh-60px)] w-[min(560px,100%)] overflow-y-auto rounded-2xl border border-line bg-paper p-[22px] shadow-[0_30px_80px_-30px_rgba(10,10,20,0.5)] [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[17px] [&_h3]:my-3.5 [&_h3]:mb-[7px] [&_h3]:text-xs [&_h3]:text-muted" onClick={(e) => e.stopPropagation()}>
             <h2>Documentation</h2>
-            <p className="muted small">Keyboard shortcuts and command reference.</p>
-            <div className="shortcut-grid">
+            <p className="text-muted text-xs">Keyboard shortcuts and command reference.</p>
+            <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5">
               {[
                 ['Cmd/Ctrl + K', 'Command palette'],
                 ['?', 'This documentation'],
                 ['Cmd/Ctrl + Z', 'Undo'], ['Cmd/Ctrl + Shift + Z', 'Redo'],
               ].map(([key, action]) => (
-                <div key={key} className="shortcut-row"><kbd>{key}</kbd><span>{action}</span></div>
+                <div key={key} className="flex items-center gap-2 text-xs [&_kbd]:min-w-11 [&_kbd]:rounded-[5px] [&_kbd]:border [&_kbd]:border-line [&_kbd]:bg-surface [&_kbd]:px-1.5 [&_kbd]:py-px [&_kbd]:text-center [&_kbd]:text-[10.5px]"><kbd>{key}</kbd><span>{action}</span></div>
               ))}
             </div>
-            <div className="modal-actions"><button className="ghost" onClick={() => setDocsOpen(false)}>Close</button></div>
+            <div className="mt-[18px] flex justify-end gap-2"><Button variant="ghost" onClick={() => setDocsOpen(false)}>Close</Button></div>
           </div>
         </div>
       )}

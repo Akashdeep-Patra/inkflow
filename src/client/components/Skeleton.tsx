@@ -1,14 +1,21 @@
-import type { ReactNode } from 'react'
+import { Skeleton as UiSkeleton } from './ui/skeleton'
+import { cn } from '@/client/lib/utils'
 
-export function Skeleton({ className = '', style }: { className?: string; style?: React.CSSProperties }) {
-  return <div className={`skeleton ${className}`.trim()} style={style} aria-hidden="true" />
+export function Skeleton({
+  className = '',
+  style,
+}: {
+  className?: string
+  style?: React.CSSProperties
+}) {
+  return <UiSkeleton className={className} style={style} />
 }
 
 export function SkeletonText({ lines = 3, width = '100%' }: { lines?: number; width?: string }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width }}>
+    <div className="flex flex-col gap-2" style={{ width }}>
       {Array.from({ length: lines }).map((_, i) => (
-        <Skeleton key={i} className="skeleton-line" style={{ width: i === lines - 1 ? '60%' : '100%' }} />
+        <UiSkeleton key={i} className={cn('h-3.5', i === lines - 1 ? 'w-3/5' : 'w-full')} />
       ))}
     </div>
   )
@@ -16,31 +23,31 @@ export function SkeletonText({ lines = 3, width = '100%' }: { lines?: number; wi
 
 export function DashboardSkeleton() {
   return (
-    <div className="dashboard">
-      <aside className="sidebar">
-        <div className="brand">
-          <Skeleton className="skeleton-circle" style={{ width: 28, height: 28 }} />
-          <Skeleton className="skeleton-line" style={{ width: 80, height: 16 }} />
+    <div className="flex h-full">
+      <aside className="flex w-60 shrink-0 flex-col bg-side-bg p-4">
+        <div className="flex items-center gap-2.5">
+          <UiSkeleton className="size-7 rounded-full" />
+          <UiSkeleton className="h-4 w-20" />
         </div>
-        <Skeleton className="skeleton-line" style={{ width: '90%', height: 32, marginTop: 16 }} />
-        <div style={{ marginTop: 24, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <UiSkeleton className="mt-4 h-8 w-[90%]" />
+        <div className="mt-6 flex flex-col gap-2">
           {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="skeleton-line" style={{ width: `${95 - i * 8}%`, height: 34 }} />
+            <UiSkeleton key={i} className="h-[34px]" style={{ width: `${95 - i * 8}%` }} />
           ))}
         </div>
       </aside>
-      <main className="dash-main">
-        <div className="dash-head">
-          <Skeleton className="skeleton-line" style={{ width: 160, height: 22 }} />
-          <Skeleton className="skeleton-line" style={{ width: 260, height: 34 }} />
+      <main className="min-w-0 flex-1 bg-background p-6">
+        <div className="flex items-center justify-between">
+          <UiSkeleton className="h-[22px] w-40" />
+          <UiSkeleton className="h-[34px] w-65" />
         </div>
-        <div className="scene-grid">
+        <div className="mt-6 grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-5">
           {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="scene-card" style={{ pointerEvents: 'none' }}>
-              <Skeleton className="skeleton-block" style={{ width: '100%', aspectRatio: '16 / 10' }} />
-              <div style={{ padding: '10px 12px 12px' }}>
-                <Skeleton className="skeleton-line" style={{ width: '70%', height: 14 }} />
-                <Skeleton className="skeleton-line" style={{ width: '40%', height: 11, marginTop: 6 }} />
+            <div key={i} className="overflow-hidden rounded-[14px] border border-line bg-card" style={{ pointerEvents: 'none' }}>
+              <UiSkeleton className="aspect-[16/10] w-full rounded-none" />
+              <div className="px-3 pt-2.5 pb-3">
+                <UiSkeleton className="h-3.5 w-[70%]" />
+                <UiSkeleton className="mt-1.5 h-2.5 w-[40%]" />
               </div>
             </div>
           ))}
@@ -52,13 +59,13 @@ export function DashboardSkeleton() {
 
 export function EditorSkeleton({ theme = 'light' }: { theme?: 'light' | 'dark' }) {
   return (
-    <div className={`editor theme-${theme}`} data-testid="editor">
-      <header className="editor-top">
-        <Skeleton className="skeleton-line" style={{ width: 28, height: 28 }} />
-        <Skeleton className="skeleton-line" style={{ width: 180, height: 18, marginLeft: 12 }} />
+    <div className={cn('flex h-full flex-col bg-canvas', theme === 'dark' && 'bg-surface')} data-testid="editor">
+      <header className="flex h-12 items-center border-b border-line px-3">
+        <UiSkeleton className="size-7" />
+        <UiSkeleton className="ml-3 h-[18px] w-45" />
       </header>
-      <div style={{ flex: 1, display: 'grid', placeItems: 'center' }}>
-        <Skeleton className="skeleton-block" style={{ width: '60%', height: '60%' }} />
+      <div className="grid flex-1 place-items-center">
+        <UiSkeleton className="h-[60%] w-[60%]" />
       </div>
     </div>
   )

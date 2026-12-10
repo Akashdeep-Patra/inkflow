@@ -33,14 +33,17 @@ export function slideGroups(elements: SceneElement[]): SceneElement[][] {
 
 export function exportJson(elements: SceneElement[], appState: Record<string, unknown>) {
   const payload = {
-    type: 'excalidraw',
+    type: 'inkflow',
+    app: 'Inkflow',
+    format: 1,
     version: 2,
-    source: 'excalidraw-plus-clone',
+    source: 'inkflow',
+    exportedAt: new Date().toISOString(),
     elements,
     appState: { ...appState, gridSize: null },
     files: {},
   }
-  download(`scene-${new Date().toISOString().slice(0, 10)}.excalidraw`, JSON.stringify(payload, null, 2), 'application/json')
+  download(`inkflow-scene-${new Date().toISOString().slice(0, 10)}.inkflow`, JSON.stringify(payload, null, 2), 'application/json')
 }
 
 export async function exportPng(

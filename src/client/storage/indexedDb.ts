@@ -32,6 +32,8 @@ function tx<T>(db: IDBDatabase, store: string, mode: IDBTransactionMode, fn: (s:
 
 const defaultWorkspace: Workspace = { id: 'local', name: 'My workspace', ownerSub: 'local', role: 'owner' }
 const defaultSettings: WorkspaceSettings = { theme: 'light', gridSize: null }
+/** Single default-settings source. New stores import this; nothing else defines defaults. */
+export const DEFAULT_SETTINGS: WorkspaceSettings = defaultSettings
 
 export class IndexedDbStorage implements StorageProvider {
   kind = 'indexeddb' as const

@@ -4,6 +4,7 @@ import type { Point, SceneElement } from '../../shared/types'
 import { boundsOf, elementBounds } from './geometry'
 import { fontStack } from './fonts'
 
+
 const generator = rough.generator()
 
 type RoughOptions = {
@@ -389,6 +390,11 @@ export function renderElement(el: SceneElement): string {
     return `<image href="${escapeXml(el.imageUrl)}" x="${bounds.x}" y="${bounds.y}" width="${el.width}" height="${el.height}" opacity="${opacity}" preserveAspectRatio="none" />`
   }
 
+  if (el.type === 'embed') {
+    const label = el.embedUrl || el.text || 'Web embed'
+    return `<g opacity="${opacity}"><rect x="${bounds.x}" y="${bounds.y}" width="${el.width}" height="${el.height}" rx="10" fill="#ffffff" stroke="#b7bdf8" stroke-width="1.5" /><text x="${bounds.x + 16}" y="${bounds.y + 30}" font-family="${escapeXml(fontStack('inter'))}" font-size="13" fill="#6b7280">${escapeXml(label)}</text></g>`
+  }
+
   if (el.type === 'frame') {
     const stroke = el.strokeColor === '#1e1e1e' ? '#8f9c95' : el.strokeColor
     return `<g opacity="${opacity}"><rect x="${bounds.x}" y="${bounds.y}" width="${el.width}" height="${el.height}" fill="${hasFill(el) ? el.backgroundColor : 'none'}" stroke="${stroke}" stroke-width="1.5" stroke-dasharray="6 5" rx="4" />${textBlockSvg(
@@ -555,6 +561,20 @@ function drawElementOnCanvas(
   if (el.type === 'image') {
     const image = images.get(el.id)
     if (image) ctx.drawImage(image, 0, 0, el.width, el.height)
+  } else if (el.type === 'embed') {
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, el.width, el.height)
+    ctx.strokeStyle = '#b7bdf8'
+    ctx.lineWidth = 1.5
+    ctx.strokeRect(0, 0, el.width, el.height)
+    drawTextOnCanvas(ctx, el.embedUrl || 'Web embed', { x: 16, y: 16, width: Math.max(el.width - 32, 40), height: Math.max(el.height - 32, 20) }, {
+      ...el,
+      fontSize: 13,
+      fontFamily: 'inter',
+      textAlign: 'left',
+      verticalAlign: 'top',
+      lineHeight: 1.2,
+    })
   } else if (el.type === 'frame') {
     ctx.strokeStyle = '#8f9c95'
     ctx.lineWidth = 1.5
@@ -658,20 +678,49 @@ export async function sceneToPngBlob(
   )
 }
 
+export const THUMB_WIDTH = 360
+export const THUMB_HEIGHT = 220
+
+/**
+ * Draw a card thumbnail. The picture is baked with the current theme's
+ * canvas colour, and the dashboard redraws every picture whenever the
+ * theme changes, so it always matches the theme on screen. A scene with
+ * no shapes gets a soft placeholder instead of an empty picture.
+ *
+ * `background` must come from the design tokens (canvasBackground() in
+ * lib/theme), never from a scene's saved canvas colour — a scene saved
+ * in the other theme would bake the wrong background into its card.
+ */
 export async function sceneThumbnail(
   elements: SceneElement[],
   background: string,
 ): Promise<string | null> {
   try {
-    if (!elements.length) return null
-    const canvas = await renderSceneToCanvas(elements, background, 1, 24)
+    if (typeof document === 'undefined') return null
     const target = document.createElement('canvas')
-    target.width = 360
-    target.height = 220
+    target.width = THUMB_WIDTH
+    target.height = THUMB_HEIGHT
     const ctx = target.getContext('2d')
     if (!ctx) return null
+
     ctx.fillStyle = background
     ctx.fillRect(0, 0, target.width, target.height)
+
+    if (!elements.length) {
+      ctx.strokeStyle = isDarkColor(background) ? '#3f3f46' : '#e4e4e7'
+      ctx.lineWidth = 3
+      ctx.strokeRect(28, 28, target.width - 56, target.height - 56)
+      ctx.beginPath()
+      ctx.moveTo(28, target.height - 28)
+      ctx.lineTo(target.width * 0.42, target.height * 0.46)
+      ctx.lineTo(target.width * 0.62, target.height * 0.68)
+      ctx.lineTo(target.width * 0.78, target.height * 0.5)
+      ctx.lineTo(target.width - 28, target.height - 28)
+      ctx.stroke()
+      return target.toDataURL('image/png')
+    }
+
+    const canvas = await renderSceneToCanvas(contrastElements(elements, background), background, 1, 24)
     const scale = Math.min(target.width / canvas.width, target.height / canvas.height)
     const w = canvas.width * scale
     const h = canvas.height * scale
@@ -680,6 +729,35 @@ export async function sceneThumbnail(
   } catch {
     return null
   }
+}
+
+const LIGHT_INK = '#1e1e1e'
+const DARK_INK = '#e5e5e5'
+
+/**
+ * Swap the default ink colour when it would vanish on the thumbnail
+ * background. Other colours the user picked stay as they are.
+ */
+export function contrastElements(elements: SceneElement[], background: string): SceneElement[] {
+  const darkBackground = isDarkColor(background)
+  return elements.map((el) => {
+    const stroke = (el.strokeColor || '').toLowerCase()
+    if (darkBackground && stroke === LIGHT_INK) return { ...el, strokeColor: DARK_INK }
+    if (!darkBackground && stroke === DARK_INK) return { ...el, strokeColor: LIGHT_INK }
+    return el
+  })
+}
+
+/** True when a hex colour is dark, so the placeholder lines stay visible. */
+export function isDarkColor(value: string): boolean {
+  const hex = value.trim().replace('#', '')
+  const full = hex.length === 3 ? hex.split('').map((c) => c + c).join('') : hex
+  if (full.length !== 6) return false
+  const r = parseInt(full.slice(0, 2), 16)
+  const g = parseInt(full.slice(2, 4), 16)
+  const b = parseInt(full.slice(4, 6), 16)
+  if ([r, g, b].some((n) => Number.isNaN(n))) return false
+  return (r * 299 + g * 587 + b * 114) / 1000 < 128
 }
 
 export function download(filename: string, data: Blob | string, type = 'text/plain') {

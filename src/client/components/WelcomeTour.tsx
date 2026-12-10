@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
-import * as Dialog from '@radix-ui/react-dialog'
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogClose } from './ui/dialog'
+import { Button } from './ui/button'
 import { Icon } from './Icon'
+import { useBooleanPreference } from '../lib/hooks'
 
 const STEPS = [
   {
@@ -13,7 +15,7 @@ const STEPS = [
   },
   {
     title: 'Where your data lives',
-    body: 'By default data is saved in the browser. In Settings you can choose a folder on disk; Inkflow then reads and writes an "inkflow" folder there. Each folder has a signed manifest so corrupted or foreign folders are rejected.',
+    body: 'Data is saved in your browser. Use Create backup to save one ZIP file with all data. Use Restore backup to load a ZIP or a folder on another device. The app checks the file hashes before a restore.',
   },
   {
     title: 'Get started',
@@ -24,14 +26,14 @@ const STEPS = [
 export function WelcomeTour({ onFinish }: { onFinish?: () => void } = {}) {
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState(0)
+  const [welcomeTourSeen, setWelcomeTourSeen] = useBooleanPreference('welcomeTourSeen', false)
 
   useEffect(() => {
-    const seen = localStorage.getItem('inkflow.tourSeen')
-    if (!seen) setOpen(true)
-  }, [])
+    if (!welcomeTourSeen) setOpen(true)
+  }, [welcomeTourSeen])
 
   const close = () => {
-    localStorage.setItem('inkflow.tourSeen', '1')
+    setWelcomeTourSeen(true)
     setOpen(false)
     onFinish?.()
   }
@@ -39,34 +41,31 @@ export function WelcomeTour({ onFinish }: { onFinish?: () => void } = {}) {
   const isLast = step === STEPS.length - 1
 
   return (
-    <Dialog.Root open={open} onOpenChange={(v) => { if (!v) close() }}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="modal-backdrop" />
-        <Dialog.Content className="modal welcome-modal" aria-describedby="tour-desc">
-          <Dialog.Title className="modal-title">{STEPS[step].title}</Dialog.Title>
-          <Dialog.Description id="tour-desc" className="muted small">
+    <Dialog open={open} onOpenChange={(v) => { if (!v) close() }}>
+      <DialogContent aria-describedby="tour-desc">
+          <DialogTitle className="m-0 mb-2">{STEPS[step].title}</DialogTitle>
+          <DialogDescription id="tour-desc" className="text-muted text-xs">
             {STEPS[step].body}
-          </Dialog.Description>
+          </DialogDescription>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 16, alignItems: 'center' }}>
-            <span className="muted small">{step + 1} / {STEPS.length}</span>
-            <div className="modal-actions" style={{ marginTop: 0 }}>
+            <span className="text-muted text-xs">{step + 1} / {STEPS.length}</span>
+            <div className="mt-[18px] flex justify-end gap-2" style={{ marginTop: 0 }}>
               {step > 0 && (
-                <button className="ghost" onClick={() => setStep((s) => s - 1)}>Back</button>
+                <Button variant="ghost" onClick={() => setStep((s) => s - 1)}>Back</Button>
               )}
               {!isLast ? (
-                <button className="primary" onClick={() => setStep((s) => s + 1)}>Next</button>
+                <Button onClick={() => setStep((s) => s + 1)}>Next</Button>
               ) : (
-                <button className="primary" onClick={close}>Get started</button>
+                <Button onClick={close}>Get started</Button>
               )}
             </div>
           </div>
-          <Dialog.Close asChild>
-            <button className="icon-button" style={{ position: 'absolute', top: 10, right: 10 }} aria-label="Close">
+          <DialogClose asChild>
+            <Button variant="ghost" size="icon-lg" className="absolute top-2.5 right-2.5" aria-label="Close">
               <Icon name="x" />
-            </button>
-          </Dialog.Close>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+            </Button>
+          </DialogClose>
+      </DialogContent>
+    </Dialog>
   )
 }

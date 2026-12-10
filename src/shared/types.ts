@@ -16,6 +16,7 @@ export type ElementType =
   | 'text'
   | 'image'
   | 'frame'
+  | 'embed'
 
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid'
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted'
@@ -73,6 +74,7 @@ export type SceneElement = {
   locked?: boolean
   frameId?: string | null
   imageUrl?: string
+  embedUrl?: string
   version: number
   updatedAt: number
 }

@@ -1,65 +1,74 @@
-import * as React from 'react'
-import { Primitive } from '@radix-ui/react-primitive'
-import { Icon } from './Icon'
-import { IconButton } from './IconButton'
+import { useEffect, type ReactNode } from 'react'
+import { CheckCircle2, CircleAlert, Info, TriangleAlert, X } from 'lucide-react'
+import { Alert, AlertDescription, AlertTitle } from './ui/alert'
+import { IconButton } from './ui/icon-button'
+import { cn } from '@/client/lib/utils'
 
 export type BannerVariant = 'default' | 'info' | 'warning' | 'success' | 'danger'
 
-export interface BannerProps extends React.ComponentPropsWithoutRef<typeof Primitive.div> {
+const variantIcon: Record<BannerVariant, ReactNode> = {
+  default: <Info size={18} />,
+  info: <Info size={18} />,
+  warning: <TriangleAlert size={18} />,
+  success: <CheckCircle2 size={18} />,
+  danger: <CircleAlert size={18} />,
+}
+
+const variantMap: Record<BannerVariant, 'default' | 'info' | 'warning' | 'success' | 'destructive'> = {
+  default: 'default',
+  info: 'info',
+  warning: 'warning',
+  success: 'success',
+  danger: 'destructive',
+}
+
+export function Banner({
+  children,
+  onDismiss,
+  variant = 'default',
+  icon,
+  heading,
+  action,
+  className,
+}: {
+  children?: ReactNode
   onDismiss?: () => void
   variant?: BannerVariant
-  icon?: React.ReactNode
-  heading?: React.ReactNode
-  action?: React.ReactNode
-}
+  icon?: ReactNode
+  heading?: ReactNode
+  action?: ReactNode
+  className?: string
+}) {
+  useEffect(() => {
+    if (!onDismiss) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onDismiss()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onDismiss])
 
-const variantIcon: Record<BannerVariant, string | null> = {
-  default: null,
-  info: null,
-  warning: null,
-  success: 'check',
-  danger: null,
-}
+  const resolvedIcon = icon === undefined ? variantIcon[variant] : icon
 
-export const Banner = React.forwardRef<React.ElementRef<typeof Primitive.div>, BannerProps>(
-  ({ children, onDismiss, variant = 'default', icon, heading, action, className, ...rest }, ref) => {
-    React.useEffect(() => {
-      if (!onDismiss) return
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') onDismiss()
-      }
-      document.addEventListener('keydown', onKey)
-      return () => document.removeEventListener('keydown', onKey)
-    }, [onDismiss])
-
-    const resolvedIcon =
-      icon === undefined
-        ? variantIcon[variant]
-          ? <Icon name={variantIcon[variant]!} size={16} />
-          : null
-        : icon
-
-    return (
-      <Primitive.div
-        ref={ref}
-        className={`banner banner-${variant} ${className ?? ''}`.trim()}
-        role="alert"
-        aria-live="polite"
-        {...rest}
-      >
-        {resolvedIcon && <span className="banner-icon" aria-hidden="true">{resolvedIcon}</span>}
-        <div className="banner-content">
-          {heading && <div className="banner-title">{heading}</div>}
-          {children}
+  return (
+    <Alert variant={variantMap[variant]} className={cn('flex items-start gap-3', className)}>
+      {resolvedIcon && (
+        <span className="mt-0.5 shrink-0" aria-hidden="true">
+          {resolvedIcon}
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        {heading && <AlertTitle className="col-start-auto">{heading}</AlertTitle>}
+        <div className="flex flex-wrap items-center gap-3">
+          <AlertDescription className="col-start-auto">{children}</AlertDescription>
+          {action && <div className="shrink-0">{action}</div>}
         </div>
-        {action && <div className="banner-action">{action}</div>}
-        {onDismiss && (
-          <IconButton variant="ghost" size="sm" className="banner-dismiss" aria-label="Dismiss" onClick={onDismiss}>
-            <Icon name="x" size={14} />
-          </IconButton>
-        )}
-      </Primitive.div>
-    )
-  },
-)
-Banner.displayName = 'Banner'
+      </div>
+      {onDismiss && (
+        <IconButton variant="ghost" size="sm" aria-label="Dismiss" onClick={onDismiss}>
+          <X size={15} />
+        </IconButton>
+      )}
+    </Alert>
+  )
+}

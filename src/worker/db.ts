@@ -137,6 +137,8 @@ export function ensureSchema(db: D1Database): Promise<void> {
   return pending
 }
 
+// Server mirror of the client default. Client storage (storage/indexedDb)
+// holds the primary copy; this one only seeds a fresh server workspace.
 export const DEFAULT_SETTINGS: WorkspaceSettings = {
   theme: 'light',
   gridSize: null,

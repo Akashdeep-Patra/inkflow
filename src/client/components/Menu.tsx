@@ -1,53 +1,75 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from './ui/dropdown-menu'
 
+/**
+ * App popover menu on the shadcn/Radix DropdownMenu. Same trigger/content
+ * API as the old hand-built Menu; Radix owns positioning, outside-click
+ * and Escape handling now.
+ */
 export function Menu({
   trigger,
   children,
   align = 'end',
-  className = '',
+  contentClassName = '',
+  open: controlledOpen,
+  onOpenChange,
 }: {
   trigger: (props: { onClick: () => void; open: boolean }) => ReactNode
   children: ReactNode
   align?: 'start' | 'end'
   className?: string
+  contentClassName?: string
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
-
+  // Uncontrolled: Radix clones the child and attaches its own handlers, so
+  // the trigger must stay the same element type every render.
+  const [internalOpen, setInternalOpen] = useState(false)
+  const isControlled = controlledOpen !== undefined
+  const open = isControlled ? controlledOpen : internalOpen
+  const setOpen = (next: boolean) => {
+    if (!isControlled) setInternalOpen(next)
+    onOpenChange?.(next)
+  }
   return (
-    <div className={`menu ${className}`.trim()} ref={rootRef} style={{ position: 'relative', display: 'inline-block' }}>
-      {trigger({ onClick: () => setOpen((v) => !v), open })}
-      {open && (
-        <div
-          role="menu"
-          className="menu-popover"
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 4px)',
-            [align === 'end' ? 'right' : 'left']: 0,
-            zIndex: 60,
-          }}
-          onClick={() => setOpen(false)}
-        >
-          {children}
-        </div>
-      )}
-    </div>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <span>{trigger({ onClick: () => setOpen(!open), open })}</span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align={align} sideOffset={6} className={contentClassName}>
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** One menu row. Renders as a shadcn DropdownMenuItem when inside a Menu. */
+export function MenuRow({
+  icon,
+  children,
+  onSelect,
+  danger,
+  disabled,
+}: {
+  icon?: ReactNode
+  children: ReactNode
+  onSelect?: () => void
+  danger?: boolean
+  disabled?: boolean
+}) {
+  return (
+    <DropdownMenuItem
+      variant={danger ? 'destructive' : 'default'}
+      disabled={disabled}
+      onSelect={() => onSelect?.()}
+    >
+      {icon}
+      <span className="flex-1">{children}</span>
+    </DropdownMenuItem>
   )
 }

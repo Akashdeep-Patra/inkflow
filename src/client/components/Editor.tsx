@@ -5,6 +5,7 @@ import type {
   FontFamily,
   FontStyle,
   FontWeight,
+  LibraryItem,
   SceneElement,
   SceneMeta,
   Session,
@@ -39,6 +40,36 @@ import {
 import { download, renderElement, renderSceneSvg, sceneThumbnail, wrapText } from '../lib/render'
 import { copyImageToClipboard, exportJson, exportJpeg, exportPdf, exportPng, exportSvg, exportWebp, slideGroups } from '../lib/export'
 import { parseMermaid, textToDiagram, wireframeToCode } from '../lib/diagram'
+import { ColorPicker } from './ColorPicker'
+import {
+  Check,
+  ChevronDown,
+  Keyboard,
+  Lock,
+  Map as MapIcon,
+  Menu as MenuIcon,
+  Minus,
+  Plus,
+  Redo2,
+  Scan,
+  Share2,
+  Undo2,
+} from 'lucide-react'
+import { FONTS, fontStack } from '../lib/fonts'
+import {
+  DEFAULT_MORE_TOOL,
+  KEY_TO_TOOL,
+  MORE_TOOLS,
+  PRIMARY_TOOLS,
+  TOOL_BY_ID,
+  TOOL_DEFS,
+  isMoreTool,
+  type Tool,
+} from '../lib/tools'
+import { Menu } from './Menu'
+import { canvasBackground, cssToken } from '../lib/theme'
+import { useTheme } from '../lib/useTheme'
+import { useBooleanPreference, useStringPreference } from '../lib/hooks'
 import { Icon } from './Icon'
 import { IconButton } from './IconButton'
 import { CommandPalette, type Command } from './CommandPalette'
@@ -47,22 +78,6 @@ import { CommentsPanel } from './CommentsPanel'
 import { ShareDialog } from './ShareDialog'
 import { Input } from './Input'
 import { Tooltip } from './Tooltip'
-import { Breadcrumbs } from './Breadcrumbs'
-
-type Tool =
-  | 'hand'
-  | 'select'
-  | 'rectangle'
-  | 'diamond'
-  | 'ellipse'
-  | 'arrow'
-  | 'line'
-  | 'freedraw'
-  | 'text'
-  | 'eraser'
-  | 'frame'
-  | 'laser'
-  | 'image'
 
 type Props = {
   sceneId: string
@@ -74,6 +89,63 @@ type Props = {
 }
 
 type View = { scrollX: number; scrollY: number; zoom: number }
+
+/**
+ * Every editor command has an id. The record below uses this union, so a new
+ * id fails the type check until it is fully described. The command palette is
+ * built from that record, which keeps the UI and the palette in step.
+ */
+type EditorActionId =
+  | 'theme'
+  | 'zoomIn'
+  | 'zoomOut'
+  | 'zoomFit'
+  | 'grid'
+  | 'properties'
+  | 'minimap'
+  | 'zen'
+  | 'fullscreen'
+  | 'undo'
+  | 'redo'
+  | 'copy'
+  | 'cut'
+  | 'paste'
+  | 'duplicate'
+  | 'deleteSelection'
+  | 'selectAll'
+  | 'lockSelection'
+  | 'bringToFront'
+  | 'sendToBack'
+  | 'moveForward'
+  | 'moveBackward'
+  | 'export'
+  | 'exportJson'
+  | 'copyImage'
+  | 'copyJson'
+  | 'share'
+  | 'comments'
+  | 'library'
+  | 'saveLibrary'
+  | 'present'
+  | 'help'
+  | 'renameScene'
+  | 'toggleFavorite'
+  | 'deleteScene'
+  | 'importScene'
+  | 'templateWelcome'
+  | 'templateFlow'
+  | 'back'
+
+type EditorActionDef = {
+  id: EditorActionId
+  label: string
+  hint: string
+  keywords: string
+  shortcut?: string
+  icon: string
+  group: string
+  action: () => void
+}
 type Gesture =
   | { kind: 'pan'; startX: number; startY: number; scrollX: number; scrollY: number }
   | { kind: 'move'; start: { x: number; y: number }; base: SceneElement[]; ids: string[]; moved: boolean }
@@ -81,38 +153,7 @@ type Gesture =
   | { kind: 'resize'; handle: Handle; start: { x: number; y: number }; base: SceneElement[]; id: string; arrowEnd?: 'start' | 'end' }
   | { kind: 'select'; start: { x: number; y: number }; current: { x: number; y: number } }
   | { kind: 'laser'; points: Array<{ x: number; y: number }> }
-
-const TOOLS: Array<{ id: Tool; label: string; key: string }> = [
-  { id: 'hand', label: 'Hand (pan)', key: 'H' },
-  { id: 'select', label: 'Selection', key: 'V' },
-  { id: 'rectangle', label: 'Rectangle', key: 'R' },
-  { id: 'diamond', label: 'Diamond', key: 'D' },
-  { id: 'ellipse', label: 'Ellipse', key: 'O' },
-  { id: 'arrow', label: 'Arrow', key: 'A' },
-  { id: 'line', label: 'Line', key: 'L' },
-  { id: 'freedraw', label: 'Draw', key: 'P' },
-  { id: 'text', label: 'Text', key: 'T' },
-  { id: 'laser', label: 'Laser pointer', key: 'K' },
-  { id: 'eraser', label: 'Eraser', key: 'E' },
-  { id: 'frame', label: 'Frame', key: 'F' },
-  { id: 'image', label: 'Image', key: '9' },
-]
-
-const KEY_TO_TOOL: Record<string, Tool> = {
-  h: 'hand',
-  v: 'select',
-  r: 'rectangle',
-  d: 'diamond',
-  o: 'ellipse',
-  a: 'arrow',
-  l: 'line',
-  p: 'freedraw',
-  t: 'text',
-  k: 'laser',
-  e: 'eraser',
-  f: 'frame',
-  9: 'image',
-}
+  | { kind: 'lasso'; points: Array<{ x: number; y: number }> }
 
 const DEFAULT_STATE = {
   currentItemStrokeColor: '#1e1e1e',
@@ -146,20 +187,127 @@ const DARK_STROKE_DEFAULT = '#e5e5e5'
 const HAND_FONT_FALLBACK =
   "Caveat, Virgil, 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', cursive"
 
+/** Live design-token colour. Components never hard-code a theme colour:
+ *  they read it here, so one token change restyles every drawing aid. */
+function tokenColor(name: string): string {
+  return cssToken(name)
+}
+
+function perpendicularDistance(point: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  if (dx === 0 && dy === 0) return Math.hypot(point.x - a.x, point.y - a.y)
+  return Math.abs(dy * point.x - dx * point.y + b.x * a.y - b.y * a.x) / Math.hypot(dx, dy)
+}
+
+function rdpSimplify(points: { x: number; y: number }[], epsilon: number): { x: number; y: number }[] {
+  if (points.length < 3) return points.slice()
+  const first = points[0]
+  const last = points[points.length - 1]
+  let maxDist = 0
+  let index = 0
+  for (let i = 1; i < points.length - 1; i++) {
+    const d = perpendicularDistance(points[i], first, last)
+    if (d > maxDist) {
+      maxDist = d
+      index = i
+    }
+  }
+  if (maxDist > epsilon) {
+    const left = rdpSimplify(points.slice(0, index + 1), epsilon)
+    const right = rdpSimplify(points.slice(index), epsilon)
+    return left.slice(0, -1).concat(right)
+  }
+  return [first, last]
+}
+
+function detectShapeFromFreedraw(el: SceneElement): SceneElement | null {
+  const pts = el.points ?? []
+  if (pts.length < 8) return null
+  const xs = pts.map((p) => p.x)
+  const ys = pts.map((p) => p.y)
+  const minX = Math.min(...xs)
+  const maxX = Math.max(...xs)
+  const minY = Math.min(...ys)
+  const maxY = Math.max(...ys)
+  const w = maxX - minX
+  const h = maxY - minY
+  if (w < 12 || h < 12) return null
+  const epsilon = Math.max(4, Math.max(w, h) * 0.06)
+  const simp = rdpSimplify(pts, epsilon)
+  const first = pts[0]
+  const last = pts[pts.length - 1]
+  const closed = Math.hypot(first.x - last.x, first.y - last.y) < Math.max(w, h) * 0.25
+  const base: SceneElement = { ...el, updatedAt: Date.now(), version: el.version + 1 }
+  if (closed) {
+    if (simp.length <= 6) {
+      const p0 = simp[0]
+      const isRect = Math.abs(p0.x - minX) < w * 0.3 && Math.abs(p0.y - minY) < h * 0.3
+      if (isRect) {
+        return { ...base, type: 'rectangle', x: el.x + minX, y: el.y + minY, width: w, height: h, points: undefined }
+      }
+      return { ...base, type: 'diamond', x: el.x + minX, y: el.y + minY, width: w, height: h, points: undefined }
+    }
+    return { ...base, type: 'ellipse', x: el.x + minX, y: el.y + minY, width: w, height: h, points: undefined }
+  }
+  const start = pts[0]
+  const end = pts[pts.length - 1]
+  const straight = pts.every((p) => Math.abs((p.y - start.y) * (end.x - start.x) - (p.x - start.x) * (end.y - start.y)) < Math.max(w, h) * 8)
+  if (straight) {
+    return {
+      ...base,
+      type: 'arrow',
+      x: el.x + start.x,
+      y: el.y + start.y,
+      width: Math.abs(end.x - start.x),
+      height: Math.abs(end.y - start.y),
+      points: [{ x: 0, y: 0 }, { x: end.x - start.x, y: end.y - start.y }],
+      endArrowhead: 'arrow',
+    }
+  }
+  return null
+}
+
+function pointInPolygon(point: { x: number; y: number }, polygon: Array<{ x: number; y: number }>) {
+  let inside = false
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = polygon[i].x
+    const yi = polygon[i].y
+    const xj = polygon[j].x
+    const yj = polygon[j].y
+    const intersect = yi > point.y !== yj > point.y && point.x < ((xj - xi) * (point.y - yi)) / (yj - yi) + xi
+    if (intersect) inside = !inside
+  }
+  return inside
+}
+
+function lassoHitsElement(el: SceneElement, polygon: Array<{ x: number; y: number }>) {
+  const b = elementBounds(el)
+  const corners = [
+    { x: b.x, y: b.y },
+    { x: b.x + b.width, y: b.y },
+    { x: b.x + b.width, y: b.y + b.height },
+    { x: b.x, y: b.y + b.height },
+    { x: b.x + b.width / 2, y: b.y + b.height / 2 },
+  ]
+  return corners.some((corner) => pointInPolygon(corner, polygon))
+}
+
 export function Editor({ sceneId, session, workspace, token, onExit, onSceneChanged }: Props) {
   const [elements, setElements] = useState<SceneElement[]>([])
   const [selected, setSelected] = useState<string[]>([])
   const [tool, setTool] = useState<Tool>('select')
+  const [storedMoreTool, setStoredMoreTool] = useStringPreference('lastMoreTool')
+  const lastMoreTool: Tool = storedMoreTool && isMoreTool(storedMoreTool as Tool) ? (storedMoreTool as Tool) : DEFAULT_MORE_TOOL
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [embedDraft, setEmbedDraft] = useState<{ x: number; y: number; url: string } | null>(null)
+  const [snapToShape, setSnapToShape] = useState(false)
+  const [zen, setZen] = useState(false)
   const [view, setView] = useState<View>({ scrollX: 0, scrollY: 0, zoom: 1 })
   const [style, setStyle] = useState(DEFAULT_STATE)
-  const [theme, setTheme] = useState<Theme>(() => {
-    const stored = localStorage.getItem('excalidraw.theme') as Theme | null
-    if (stored === 'dark' || stored === 'light') return stored
-    return document.documentElement.classList.contains('theme-dark') ? 'dark' : 'light'
-  })
-  useEffect(() => {
-    document.documentElement.classList.toggle('theme-dark', theme === 'dark')
-  }, [theme])
+  const [theme, setTheme] = useTheme()
+  const themeRef = useRef(theme)
+  themeRef.current = theme
 
   useEffect(() => {
     setStyle((s) => {
@@ -171,6 +319,15 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       }
       return s
     })
+    // Keep existing canvas elements legible when the theme changes.
+    setElements((prev) =>
+      prev.map((el) => {
+        const color = (el.strokeColor || '').toLowerCase()
+        if (theme === 'dark' && color === LIGHT_STROKE_DEFAULT) return { ...el, strokeColor: DARK_STROKE_DEFAULT }
+        if (theme === 'light' && color === DARK_STROKE_DEFAULT) return { ...el, strokeColor: LIGHT_STROKE_DEFAULT }
+        return el
+      }),
+    )
   }, [theme])
 
   useEffect(() => {
@@ -195,6 +352,21 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const [version, setVersion] = useState(1)
   const [menuOpen, setMenuOpen] = useState(false)
   const [panel, setPanel] = useState<'none' | 'library' | 'comments' | 'share' | 'export' | 'help'>('none')
+  const [libraries, setLibraries] = useState<LibraryItem[]>(() => workspace?.libraries ?? [])
+  const [savePrompt, setSavePrompt] = useState<{ name: string } | null>(null)
+  useEffect(() => {
+    if (workspace?.libraries) setLibraries(workspace.libraries)
+  }, [workspace])
+  useEffect(() => {
+    let live = true
+    void api
+      .libraries()
+      .then((result) => live && setLibraries(result.libraries))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [])
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
   useEffect(() => {
@@ -234,6 +406,9 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const [editing, setEditing] = useState<{ id: string; value: string } | null>(null)
   const [rubber, setRubber] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
   const [laser, setLaser] = useState<Array<{ x: number; y: number }>>([])
+  const [laserFading, setLaserFading] = useState(false)
+  const laserFadeTimer = useRef<number | null>(null)
+  const [lassoPoints, setLassoPoints] = useState<Array<{ x: number; y: number }>>([])
   const [collaborators, setCollaborators] = useState<Array<{ sub: string; name: string; x: number; y: number }>>([])
   const [history, setHistory] = useState<{ past: SceneElement[][]; future: SceneElement[][] }>({
     past: [],
@@ -242,8 +417,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const [favorite, setFavorite] = useState(false)
   const [sceneComments, setSceneComments] = useState<Array<{ id: string; x: number; y: number; resolved: boolean; body: string }>>([])
   const [zoomMenu, setZoomMenu] = useState(false)
-  const [showMinimap, setShowMinimap] = useState(true)
-  const [showProperties, setShowProperties] = useState(() => localStorage.getItem('inkflow.showProperties') !== 'false')
+  const [showMinimap, setShowMinimap] = useState(false)
+  const [showProperties, setShowProperties] = useBooleanPreference('showProperties', true)
   const [toast, setToast] = useState('')
 
   const elementsRef = useRef<SceneElement[]>([])
@@ -257,16 +432,27 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const cursorRef = useRef({ x: 0, y: 0 })
   const clipboardRef = useRef<SceneElement[]>([])
   const lastThumbRef = useRef(0)
+  const thumbMissingRef = useRef(false)
   const loadedRef = useRef(false)
+  const titleRef = useRef('Untitled')
   const saveTimer = useRef<number | null>(null)
   const localClipboard = useRef<string>('')
+  const importInputRef = useRef<HTMLInputElement>(null)
 
   elementsRef.current = elements
   selectedRef.current = selected
   viewRef.current = view
   styleRef.current = style
+  titleRef.current = title
 
   const canEdit = !readOnly
+
+  const activateTool = useCallback((id: Tool) => {
+    setTool(id)
+    setMoreOpen(false)
+    if (isMoreTool(id)) setStoredMoreTool(id)
+    if (id !== 'select') setSelected([])
+  }, [])
 
   const flash = useCallback((message: string) => {
     setToast(message)
@@ -283,7 +469,15 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         if (token) {
           const data = await api.publicScene(token)
           if (!live) return
-          setElements(data.scene.content.elements.map((el) => ({ ...newElement(el.type), ...el })))
+          setElements(
+            data.scene.content.elements.map((el) => {
+              const next = { ...newElement(el.type), ...el }
+              const color = (next.strokeColor || '').toLowerCase()
+              if (theme === 'dark' && color === LIGHT_STROKE_DEFAULT) next.strokeColor = DARK_STROKE_DEFAULT
+              if (theme === 'light' && color === DARK_STROKE_DEFAULT) next.strokeColor = LIGHT_STROKE_DEFAULT
+              return next
+            }),
+          )
           setTitle(data.scene.title)
           setReadOnly(data.permission !== 'edit')
           setVersion(data.scene.version)
@@ -301,8 +495,20 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           if (!live) return
           setElements(
             data.scene.content.elements.length
-              ? data.scene.content.elements.map((el) => ({ ...newElement(el.type), ...el }))
-              : templateWelcome(),
+              ? data.scene.content.elements.map((el) => {
+                  const next = { ...newElement(el.type), ...el }
+                  const color = (next.strokeColor || '').toLowerCase()
+                  if (theme === 'dark' && color === LIGHT_STROKE_DEFAULT) next.strokeColor = DARK_STROKE_DEFAULT
+                  if (theme === 'light' && color === DARK_STROKE_DEFAULT) next.strokeColor = LIGHT_STROKE_DEFAULT
+                  return next
+                })
+              : templateWelcome().map((el) => {
+                  const next = { ...el }
+                  const color = (next.strokeColor || '').toLowerCase()
+                  if (theme === 'dark' && color === LIGHT_STROKE_DEFAULT) next.strokeColor = DARK_STROKE_DEFAULT
+                  if (theme === 'light' && color === DARK_STROKE_DEFAULT) next.strokeColor = LIGHT_STROKE_DEFAULT
+                  return next
+                }),
           )
           setTitle(data.scene.title)
           setFavorite(data.scene.favorite)
@@ -320,6 +526,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             if (app.gridSize !== undefined) setGrid(app.gridSize)
           }
           setStatus('saved')
+          thumbMissingRef.current = !data.scene.thumbnail
         }
         loadedRef.current = true
       } catch (e) {
@@ -335,14 +542,15 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
   // ---- autosave -----------------------------------------------------------
   const persist = useCallback(
-    async (next: SceneElement[], nextTitle: string, background: string) => {
+    async (next: SceneElement[], nextTitle: string, background: string, forceThumb = false) => {
       if (readOnly || token || !loadedRef.current) return
       setStatus('saving')
       try {
         let thumb: string | null = null
-        if (Date.now() - lastThumbRef.current > 6000) {
-          thumb = await sceneThumbnail(next, background)
-          lastThumbRef.current = Date.now()
+        if (forceThumb || Date.now() - lastThumbRef.current > 6000) {
+          // Baked with the theme colour, never the scene canvas colour.
+          thumb = await sceneThumbnail(next, canvasBackground())
+          if (thumb) lastThumbRef.current = Date.now()
         }
         const result = await api.updateScene(sceneId, {
           content: {
@@ -355,7 +563,9 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             },
           },
           title: nextTitle,
-          thumbnail: thumb,
+          // Only send a thumbnail when one was made. Sending null would wipe the
+          // saved picture on every fast save.
+          ...(thumb ? { thumbnail: thumb } : {}),
           version,
         })
         setVersion(result.scene.version)
@@ -378,6 +588,18 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     },
     [grid, onSceneChanged, readOnly, sceneId, theme, token, version],
   )
+
+  // A new scene has no card thumbnail yet. Make one once the scene is open, so
+  // the dashboard card never shows a blank picture. An empty scene still gets
+  // a placeholder picture, so the card is never empty.
+  useEffect(() => {
+    if (status !== 'saved' || readOnly || token || !thumbMissingRef.current) return
+    thumbMissingRef.current = false
+    const timer = window.setTimeout(() => {
+      void persist(elementsRef.current, titleRef.current, styleRef.current.viewBackgroundColor, true)
+    }, 700)
+    return () => window.clearTimeout(timer)
+  }, [persist, readOnly, status, token])
 
   useEffect(() => {
     if (!loadedRef.current || readOnly) return
@@ -482,6 +704,30 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     commit([...elementsRef.current, ...copies])
     setSelected(copies.map((el) => el.id))
   }, [commit])
+
+  const shiftLayer = useCallback(
+    (direction: 1 | -1) => {
+      const ids = new Set(selectedRef.current)
+      if (!ids.size) return
+      const list = elementsRef.current.slice()
+      const indices = list.map((el, index) => (ids.has(el.id) ? index : -1)).filter((index) => index >= 0)
+      const order = direction === 1 ? indices.reverse() : indices
+      for (const index of order) {
+        const target = index + direction
+        if (target < 0 || target >= list.length) continue
+        const current = list[index]!
+        list[index] = list[target]!
+        list[target] = current
+      }
+      commit(list)
+    },
+    [commit],
+  )
+
+  const toggleLock = useCallback(() => {
+    const first = elementsRef.current.find((el) => selectedRef.current.includes(el.id))
+    if (first) patchSelected({ locked: !first.locked })
+  }, [patchSelected])
 
   const copySelected = useCallback(() => {
     clipboardRef.current = elementsRef.current.filter((el) => selectedRef.current.includes(el.id))
@@ -692,6 +938,30 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         }
         return
       }
+      if (tool === 'bucket') {
+        const target = elementAt(elementsRef.current, world, v.zoom)
+        if (!target) {
+          flash('Click a shape to fill it.')
+          return
+        }
+        if (target.type === 'text' || target.type === 'arrow' || target.type === 'line' || target.type === 'freedraw') {
+          flash('Bucket fill works on boxes, ellipses, diamonds and frames.')
+          return
+        }
+        const current = styleRef.current.currentItemBackgroundColor
+        const fill = current && current !== 'transparent' ? current : cssToken('--fill-default') || '#ffec99'
+        pushHistory()
+        commit(
+          elementsRef.current.map((el) =>
+            el.id === target.id
+              ? { ...el, backgroundColor: fill, fillStyle: 'solid', updatedAt: Date.now(), version: el.version + 1 }
+              : el,
+          ),
+          false,
+        )
+        flash('Filled.')
+        return
+      }
       if (tool === 'eraser') {
         const target = elementAt(elementsRef.current, world, v.zoom)
         if (target) {
@@ -702,8 +972,17 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         return
       }
       if (tool === 'laser') {
+        if (laserFadeTimer.current) window.clearTimeout(laserFadeTimer.current)
+        laserFadeTimer.current = null
+        setLaserFading(false)
         gestureRef.current = { kind: 'laser', points: [world] }
         setLaser([world])
+        return
+      }
+      if (tool === 'lasso') {
+        gestureRef.current = { kind: 'lasso', points: [world] }
+        setLassoPoints([world])
+        if (!event.shiftKey) setSelected([])
         return
       }
       if (tool === 'select') {
@@ -790,6 +1069,10 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         input.click()
         return
       }
+      if (tool === 'embed') {
+        setEmbedDraft({ x: world.x, y: world.y, url: '' })
+        return
+      }
       if (tool === 'text') {
         const el = createElementAt('text', world)
         beginTextEdit(el)
@@ -797,7 +1080,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       }
       createElementAt(tool, world)
     },
-    [beginTextEdit, commit, createElementAt, editing, finishText, presenting, pushHistory, readOnly, toWorld, tool],
+    [beginTextEdit, commit, createElementAt, editing, finishText, flash, presenting, pushHistory, readOnly, toWorld, tool],
   )
 
   const onPointerMove = useCallback(
@@ -817,7 +1100,13 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       }
       if (gesture.kind === 'laser') {
         gesture.points.push(world)
+        if (gesture.points.length > 240) gesture.points.splice(0, gesture.points.length - 240)
         setLaser([...gesture.points])
+        return
+      }
+      if (gesture.kind === 'lasso') {
+        gesture.points.push(world)
+        setLassoPoints([...gesture.points])
         return
       }
       if (gesture.kind === 'select') {
@@ -930,6 +1219,15 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     gestureRef.current = null
     setRubber(null)
     if (!gesture) return
+    if (gesture.kind === 'lasso') {
+      const poly = gesture.points
+      if (poly.length >= 3) {
+        const ids = elementsRef.current.filter((el) => lassoHitsElement(el, poly)).map((el) => el.id)
+        setSelected(ids)
+      }
+      setLassoPoints([])
+      return
+    }
     if (gesture.kind === 'select') {
       const box = normalizeBox(gesture.start.x, gesture.start.y, gesture.current.x, gesture.current.y)
       if (box.width > 4 || box.height > 4) {
@@ -941,6 +1239,16 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     if (gesture.kind === 'draw') {
       const el = elementsRef.current.find((item) => item.id === gesture.id)
       if (!el) return
+      if (el.type === 'freedraw' && snapToShape && (el.points?.length ?? 0) > 8) {
+        const detected = detectShapeFromFreedraw(el)
+        if (detected) {
+          const next = elementsRef.current.map((item) => (item.id === el.id ? detected : item))
+          commit(next, false)
+          setSelected([detected.id])
+          setTool('select')
+          return
+        }
+      }
       if ((el.type === 'arrow' || el.type === 'line') && el.points && el.points.length >= 2) {
         const last = el.points[el.points.length - 1]!
         const endWorld = { x: el.x + last.x, y: el.y + last.y }
@@ -1015,8 +1323,18 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     if (gesture.kind === 'resize') {
       // history was pushed at start
     }
-    gestureRef.current = null
-    setLaser([])
+    if (gesture.kind === 'laser' && gesture.points.length > 1) {
+      // Fade the trail out smoothly, like the Excalidraw laser pointer.
+      setLaserFading(true)
+      if (laserFadeTimer.current) window.clearTimeout(laserFadeTimer.current)
+      laserFadeTimer.current = window.setTimeout(() => {
+        laserFadeTimer.current = null
+        setLaserFading(false)
+        setLaser([])
+      }, 1200)
+    } else {
+      setLaser([])
+    }
   }, [beginTextEdit, commit, pushHistory, tool])
 
   // ---- wheel/zoom ---------------------------------------------------------
@@ -1137,6 +1455,11 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         setShowMinimap((value) => !value)
         return
       }
+      if (event.shiftKey && event.key.toLowerCase() === 'x') {
+        event.preventDefault()
+        setSnapToShape((value) => !value)
+        return
+      }
       if (event.key === 'Delete' || event.key === 'Backspace') {
         event.preventDefault()
         deleteSelected()
@@ -1187,6 +1510,10 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     () => elements.filter((el) => selected.includes(el.id)),
     [elements, selected],
   )
+  const activeFontId = useMemo<FontFamily>(
+    () => selectedElements.find((el) => el.type === 'text' || el.text)?.fontFamily ?? style.currentItemFontFamily,
+    [selectedElements, style.currentItemFontFamily],
+  )
   const selectedBounds = useMemo(() => boundsOf(selectedElements), [selectedElements])
   const slides = useMemo(() => slideGroups(elements), [elements])
   const minimap = useMemo(() => {
@@ -1207,6 +1534,38 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   }, [elements, view])
 
   // ---- actions -----------------------------------------------------------
+  const insertEmbed = useCallback(() => {
+    if (!embedDraft) return
+    const raw = embedDraft.url.trim()
+    if (!raw) {
+      flash('Enter a web address first.')
+      return
+    }
+    const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`
+    try {
+      new URL(url)
+    } catch {
+      flash('That web address is not valid.')
+      return
+    }
+    const el = newElement('embed', {
+      x: embedDraft.x,
+      y: embedDraft.y,
+      width: 480,
+      height: 320,
+      embedUrl: url,
+      text: url,
+      strokeColor: cssToken('--embed-frame') || '#868e96',
+      backgroundColor: themeRef.current === 'dark' ? cssToken('--dash-bg') || '#121212' : cssToken('--canvas-bg') || '#ffffff',
+    })
+    pushHistory()
+    commit([...elementsRef.current, el], false)
+    setSelected([el.id])
+    setEmbedDraft(null)
+    activateTool('select')
+    flash('Web page embedded.')
+  }, [activateTool, commit, embedDraft, flash, pushHistory])
+
   const insertElements = useCallback(
     (incoming: SceneElement[], message: string) => {
       if (!incoming.length) {
@@ -1246,19 +1605,73 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     flash('Prototype HTML downloaded.')
   }, [flash, selectedElements, elements])
 
-  const saveLibrary = useCallback(async () => {
+  const refreshLibraries = useCallback(async () => {
+    try {
+      const result = await api.libraries()
+      setLibraries(result.libraries)
+    } catch {
+      /* keep the current list */
+    }
+  }, [])
+
+  // A shape pack is a group of shapes saved for reuse. "Save selection" turns
+  // the current selection into one pack in the shapes library.
+  const openSaveDialog = useCallback(() => {
+    if (readOnly) return
     if (!selectedElements.length) {
-      flash('Select shapes to save.')
+      flash('Select shapes first.')
       return
     }
-    if (readOnly) return
-    try {
-      await api.saveLibrary({ name: `${selectedElements.length} shapes`, elements: selectedElements })
-      flash('Saved to your library.')
-    } catch (e) {
-      flash(e instanceof Error ? e.message : 'Could not save the library item.')
-    }
+    const suggested =
+      selectedElements
+        .map((el) => el.text?.trim())
+        .filter(Boolean)
+        .join(' ')
+        .slice(0, 40) || `${selectedElements.length} shapes`
+    setSavePrompt({ name: suggested })
   }, [flash, readOnly, selectedElements])
+
+  const confirmSave = useCallback(async () => {
+    if (!savePrompt) return
+    const name = savePrompt.name.trim() || `${selectedElements.length} shapes`
+    try {
+      await api.saveLibrary({ name, elements: selectedElements })
+      setSavePrompt(null)
+      await refreshLibraries()
+      flash(`Saved “${name}” to your shapes library.`)
+    } catch (e) {
+      flash(e instanceof Error ? e.message : 'Could not save the shapes.')
+    }
+  }, [flash, refreshLibraries, savePrompt, selectedElements])
+
+  const deletePack = useCallback(
+    async (item: LibraryItem) => {
+      if (!confirm(`Delete “${item.name}” from your shapes library?`)) return
+      try {
+        await api.deleteLibrary(item.id)
+        await refreshLibraries()
+        flash('Shape pack deleted.')
+      } catch (e) {
+        flash(e instanceof Error ? e.message : 'Could not delete the shape pack.')
+      }
+    },
+    [flash, refreshLibraries],
+  )
+
+  const insertPack = useCallback(
+    (item: LibraryItem) => {
+      const copies = item.elements.map((el) => ({ ...newElement(el.type), ...el, id: crypto.randomUUID() }))
+      const box = boundsOf(copies)
+      const offset = box
+        ? { x: viewRef.current.scrollX + 80 - box.x, y: viewRef.current.scrollY + 80 - box.y }
+        : { x: 0, y: 0 }
+      insertElements(
+        copies.map((el) => ({ ...el, x: el.x + offset.x, y: el.y + offset.y })),
+        `Inserted ${item.name}.`,
+      )
+    },
+    [insertElements],
+  )
 
   const applyTemplate = useCallback(
     (kind: 'welcome' | 'flow') => {
@@ -1276,9 +1689,85 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
   const exitEditor = useCallback(() => {
     if (saveTimer.current) window.clearTimeout(saveTimer.current)
-    if (!readOnly && !token) void persist(elementsRef.current, title, style.viewBackgroundColor)
+    // Always refresh the card thumbnail when leaving the editor.
+    if (!readOnly && !token) void persist(elementsRef.current, title, style.viewBackgroundColor, true)
     onExit()
   }, [onExit, persist, readOnly, style.viewBackgroundColor, title, token])
+
+  // Single source of truth for editor commands. The record type forces every
+  // id to have a definition; the palette below is generated from it, so a new
+  // action shows up in the command palette without extra work.
+  const actions: Record<EditorActionId, EditorActionDef> = {
+    theme: {
+      id: 'theme',
+      label: theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode',
+      hint: 'Change the editor theme',
+      keywords: 'theme dark light appearance',
+      icon: theme === 'dark' ? 'sun' : 'moon',
+      group: 'View',
+      action: () => setTheme(theme === 'dark' ? 'light' : 'dark'),
+    },
+    zoomIn: { id: 'zoomIn', label: 'Zoom in', hint: 'Get closer to the canvas', keywords: 'zoom in closer magnify', shortcut: '⌘+', icon: 'plus', group: 'View', action: () => zoomTo(viewRef.current.zoom * 1.2) },
+    zoomOut: { id: 'zoomOut', label: 'Zoom out', hint: 'See more of the canvas', keywords: 'zoom out away', shortcut: '⌘-', icon: 'minus', group: 'View', action: () => zoomTo(viewRef.current.zoom / 1.2) },
+    zoomFit: { id: 'zoomFit', label: 'Zoom to fit', hint: 'Fit all shapes in view', keywords: 'zoom fit all content', shortcut: '⌘0', icon: 'maximize', group: 'View', action: () => fitToContent() },
+    grid: { id: 'grid', label: grid ? 'Hide grid' : 'Show grid', hint: 'Toggle the canvas grid', keywords: 'grid snap guide', shortcut: 'G', icon: 'grid', group: 'View', action: () => setGrid((value) => (value ? null : 20)) },
+    properties: {
+      id: 'properties',
+      label: showProperties ? 'Hide properties panel' : 'Show properties panel',
+      hint: 'Style and layer controls',
+      keywords: 'properties panel inspector style',
+      icon: 'menu',
+      group: 'View',
+      action: () => setShowProperties(!showProperties),
+    },
+    minimap: { id: 'minimap', label: showMinimap ? 'Hide minimap' : 'Show minimap', hint: 'Small canvas overview', keywords: 'minimap overview map', icon: 'maximize', group: 'View', action: () => setShowMinimap((value) => !value) },
+    zen: { id: 'zen', label: zen ? 'Leave zen mode' : 'Zen mode', hint: 'Hide the panels', keywords: 'zen focus hide panels', icon: 'maximize', group: 'View', action: () => setZen((value) => !value) },
+    fullscreen: { id: 'fullscreen', label: isFullscreen ? 'Exit fullscreen' : 'Fullscreen', hint: 'Fill the screen', keywords: 'fullscreen screen present', icon: 'maximize', group: 'View', action: () => toggleFullscreen() },
+    undo: { id: 'undo', label: 'Undo', hint: 'Undo the last change', keywords: 'undo revert back', shortcut: '⌘Z', icon: 'undo', group: 'Edit', action: () => undo() },
+    redo: { id: 'redo', label: 'Redo', hint: 'Redo the last change', keywords: 'redo repeat', shortcut: '⌘⇧Z', icon: 'redo', group: 'Edit', action: () => redo() },
+    copy: { id: 'copy', label: 'Copy selection', hint: 'Copy shapes to the clipboard', keywords: 'copy clipboard shapes', shortcut: '⌘C', icon: 'copy', group: 'Edit', action: () => copySelected() },
+    cut: { id: 'cut', label: 'Cut selection', hint: 'Copy and delete shapes', keywords: 'cut clipboard delete', shortcut: '⌘X', icon: 'copy', group: 'Edit', action: () => { copySelected(); deleteSelected() } },
+    paste: { id: 'paste', label: 'Paste', hint: 'Paste copied shapes', keywords: 'paste clipboard shapes', shortcut: '⌘V', icon: 'copy', group: 'Edit', action: () => pasteClipboard() },
+    duplicate: { id: 'duplicate', label: 'Duplicate selection', hint: 'Make a copy of the shapes', keywords: 'duplicate clone copy', shortcut: '⌘D', icon: 'copy', group: 'Edit', action: () => duplicateSelected() },
+    deleteSelection: { id: 'deleteSelection', label: 'Delete selection', hint: 'Remove the selected shapes', keywords: 'delete remove erase', shortcut: 'Del', icon: 'trash', group: 'Edit', action: () => deleteSelected() },
+    selectAll: { id: 'selectAll', label: 'Select all', hint: 'Select every shape', keywords: 'select all shapes', shortcut: '⌘A', icon: 'select', group: 'Edit', action: () => setSelected(elementsRef.current.filter((el) => !el.locked).map((el) => el.id)) },
+    lockSelection: { id: 'lockSelection', label: 'Lock or unlock selection', hint: 'Stop shapes from moving', keywords: 'lock unlock freeze', icon: 'lock', group: 'Edit', action: () => toggleLock() },
+    bringToFront: { id: 'bringToFront', label: 'Bring to front', hint: 'Move shapes above others', keywords: 'layer front above order', icon: 'menu', group: 'Edit', action: () => { const ids = new Set(selectedRef.current); if (ids.size) commit([...elementsRef.current.filter((el) => !ids.has(el.id)), ...elementsRef.current.filter((el) => ids.has(el.id))]) } },
+    sendToBack: { id: 'sendToBack', label: 'Send to back', hint: 'Move shapes below others', keywords: 'layer back below order', icon: 'menu', group: 'Edit', action: () => { const ids = new Set(selectedRef.current); if (ids.size) commit([...elementsRef.current.filter((el) => ids.has(el.id)), ...elementsRef.current.filter((el) => !ids.has(el.id))]) } },
+    moveForward: { id: 'moveForward', label: 'Move forward', hint: 'One layer up', keywords: 'layer forward up order', icon: 'menu', group: 'Edit', action: () => shiftLayer(1) },
+    moveBackward: { id: 'moveBackward', label: 'Move backward', hint: 'One layer down', keywords: 'layer backward down order', icon: 'menu', group: 'Edit', action: () => shiftLayer(-1) },
+    export: { id: 'export', label: 'Export image', hint: 'PNG, SVG, JPEG or PDF', keywords: 'export png svg jpeg pdf download image', shortcut: '⌘E', icon: 'download', group: 'File', action: () => setPanel('export') },
+    exportJson: { id: 'exportJson', label: 'Save scene to file',       hint: 'Download an .inkflow file',
+      keywords: 'save file download inkflow json backup', icon: 'code', group: 'File', action: () => exportJson(elementsRef.current, styleRef.current as unknown as Record<string, unknown>) },
+    copyImage: { id: 'copyImage', label: 'Copy image to clipboard', hint: 'PNG of the scene', keywords: 'copy image png clipboard', icon: 'image', group: 'File', action: () => { void copyImageToClipboard(elementsRef.current, styleRef.current.viewBackgroundColor, 2).then(() => flash('Image copied.')).catch(() => flash('Copy failed.')) } },
+    copyJson: { id: 'copyJson', label: 'Copy scene JSON', hint: 'JSON text to clipboard', keywords: 'copy json text clipboard', icon: 'copy', group: 'File', action: () => { void navigator.clipboard?.writeText(JSON.stringify({ type: 'excalidraw', elements: elementsRef.current })); flash('Scene JSON copied.') } },
+    share: { id: 'share', label: 'Share scene', hint: 'Create a share link', keywords: 'share link invite', icon: 'share', group: 'File', action: () => setPanel('share') },
+    comments: { id: 'comments', label: 'Open comments', hint: 'Read and add notes', keywords: 'comments notes feedback', icon: 'comment', group: 'Panels', action: () => setPanel('comments') },
+    library: { id: 'library', label: 'Open shapes library', hint: 'Saved shape packs', keywords: 'library shapes saved packs', icon: 'library', group: 'Panels', action: () => setPanel('library') },
+    saveLibrary: { id: 'saveLibrary', label: 'Save selection to shapes library', hint: 'Reuse shapes in other scenes', keywords: 'save selection library shapes pack', icon: 'plus', group: 'Panels', action: () => openSaveDialog() },
+    present: { id: 'present', label: 'Present', hint: 'Start a slide show', keywords: 'present slides show', icon: 'play', group: 'Panels', action: () => startPresenting() },
+    help: { id: 'help', label: 'Keyboard shortcuts', hint: 'Show all shortcuts', keywords: 'help docs shortcuts keyboard', shortcut: '?', icon: 'keyboard', group: 'Help', action: () => setDocsOpen(true) },
+    renameScene: { id: 'renameScene', label: 'Rename scene', hint: 'Change the scene title', keywords: 'rename title name scene', icon: 'edit', group: 'Scene', action: () => setEditingTitle(true) },
+    toggleFavorite: { id: 'toggleFavorite', label: favorite ? 'Remove from favorites' : 'Add to favorites', hint: 'Star this scene', keywords: 'favorite star pin', icon: 'star', group: 'Scene', action: () => { const next = !favorite; setFavorite(next); void api.updateScene(sceneId, { favorite: next }).catch(() => flash('Could not update the favorite.')) } },
+    deleteScene: { id: 'deleteScene', label: 'Delete scene', hint: 'Remove this scene for good', keywords: 'delete scene remove trash', icon: 'trash', group: 'Scene', action: () => { if (!confirm('Delete this scene? This cannot be undone.')) return; void api.deleteScene(sceneId).then(() => onExit()).catch((error: unknown) => flash(error instanceof Error ? error.message : 'Could not delete.')) } },
+    importScene: { id: 'importScene', label: 'Import scene file', hint: 'Open an .inkflow or .excalidraw file', keywords: 'import open file inkflow json excalidraw', icon: 'folder', group: 'Scene', action: () => importInputRef.current?.click() },
+    templateWelcome: { id: 'templateWelcome', label: 'Load welcome template', hint: 'Starter shapes and text', keywords: 'template welcome starter example', icon: 'star', group: 'Scene', action: () => applyTemplate('welcome') },
+    templateFlow: { id: 'templateFlow', label: 'Load flow template', hint: 'A simple process diagram', keywords: 'template flow process diagram', icon: 'flow', group: 'Scene', action: () => applyTemplate('flow') },
+    back: { id: 'back', label: 'Back to dashboard', hint: 'Leave the editor', keywords: 'back exit dashboard home close', icon: 'arrowLeft', group: 'Scene', action: () => exitEditor() },
+  }
+
+  const actionCommands: Command[] = Object.values(actions).map((entry) => ({
+    id: `action-${entry.id}`,
+    label: entry.label,
+    hint: entry.hint,
+    keywords: entry.keywords,
+    shortcut: entry.shortcut,
+    icon: entry.icon,
+    group: entry.group,
+    action: entry.action,
+  }))
+
+  const runAction = (id: EditorActionId) => actions[id].action()
 
   // Canvas background adapts to the active theme; light swatches become dark in dark mode.
   const canvasBg =
@@ -1301,7 +1790,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
   if (error && status === 'error' && !elements.length && !loadedRef.current) {
     return (
-      <div className="editor-error">
+      <div className="grid h-full place-content-center justify-items-center gap-3 text-muted [&_button]:rounded-[10px] [&_button]:bg-accent [&_button]:px-4 [&_button]:py-[9px] [&_button]:text-white">
         <p>{error}</p>
         <button onClick={onExit}>Back to dashboard</button>
       </div>
@@ -1309,50 +1798,144 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   }
 
   const commands: Command[] = [
-    { id: 'theme', label: theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode', hint: 'Toggle appearance', keywords: 'theme dark light', icon: theme === 'dark' ? 'sun' : 'moon', group: 'View', action: () => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); localStorage.setItem('excalidraw.theme', next); document.documentElement.classList.toggle('theme-dark', next === 'dark') } },
-    { id: 'grid', label: 'Toggle grid', hint: 'Show/hide grid', keywords: 'grid snap', icon: 'grid', group: 'View', shortcut: 'G', action: () => setGrid((g) => (g ? null : 20)) },
-    { id: 'zoomin', label: 'Zoom in', hint: 'Increase zoom', keywords: 'zoom in magnify', icon: 'plus', group: 'View', shortcut: '⌘+', action: () => setView((v) => ({ ...v, zoom: Math.min(4, v.zoom * 1.2) })) },
-    { id: 'zoomout', label: 'Zoom out', hint: 'Decrease zoom', keywords: 'zoom out', icon: 'minus', group: 'View', shortcut: '⌘-', action: () => setView((v) => ({ ...v, zoom: Math.max(0.1, v.zoom / 1.2) })) },
-    { id: 'zoomfit', label: 'Zoom to fit', hint: 'Fit all content', keywords: 'zoom fit all', icon: 'maximize', group: 'View', shortcut: '⌘0', action: () => { /* handled by existing fit */ } },
-    { id: 'undo', label: 'Undo', hint: 'Undo last action', keywords: 'undo revert', icon: 'undo', group: 'Edit', shortcut: '⌘Z', action: () => { /* noop hook */ } },
-    { id: 'export', label: 'Export image', hint: 'PNG/SVG/PDF', keywords: 'export png svg pdf download', icon: 'download', group: 'File', shortcut: '⌘E', action: () => setPanel('export') },
-    { id: 'comments', label: 'Comments', hint: 'Open comments panel', keywords: 'comments notes', icon: 'comment', group: 'Panels', action: () => setPanel('comments') },
-    { id: 'share', label: 'Share scene', hint: 'Copy link', keywords: 'share link copy', icon: 'share', group: 'File', action: () => setPanel('share') },
-    { id: 'help', label: 'Keyboard shortcuts', hint: 'Show shortcuts', keywords: 'help docs shortcuts', icon: 'keyboard', group: 'Help', shortcut: '?', action: () => setDocsOpen(true) },
-    { id: 'back', label: 'Back to dashboard', hint: 'Exit editor', keywords: 'exit back dashboard', icon: 'arrowLeft', group: 'Navigation', action: onExit },
+    ...TOOL_DEFS.map((def) => ({
+      id: `tool-${def.id}`,
+      label: def.label,
+      hint: def.group === 'more' ? 'More tools' : 'Tool',
+      keywords: `tool ${def.keywords}`,
+      shortcut: def.shortcut,
+      iconNode: <def.icon size={16} strokeWidth={1.7} />,
+      group: 'Tools',
+      action: () => activateTool(def.id),
+    })),
+    { id: 'drawtoshape', label: snapToShape ? 'Turn off draw to shape' : 'Turn on draw to shape', hint: 'Snap a sketch to a shape', keywords: 'draw shape snap recognise recognize', shortcut: 'Shift+X', icon: 'edit', group: 'Tools', action: () => setSnapToShape((value) => !value) },
+    ...actionCommands,
   ]
 
-  return (
-    <div className={`editor theme-${theme}`} data-testid="editor">
-      <header className="editor-top">
-        <span className="brand-mark" style={{ marginRight: 6 }}>
-          <img src="/icons/icon-32.png" alt="Inkflow" width="22" height="22" style={{ borderRadius: '50%' }} />
-        </span>
-        <span className="brand-name" style={{ fontWeight: 600, marginRight: 8 }}>Inkflow</span>
-        <Tooltip label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} side="bottom">
+  // One combined floating bar: the tools people use most, then the "more"
+  // popover for the rest, then file and view actions on the right.
+  const toolbarTools = !readOnly && (
+    <div className="flex flex-row items-center gap-0.5" role="toolbar" aria-label="Tools">
+      {PRIMARY_TOOLS.map((def) => (
+        <Tooltip key={def.id} label={`${def.label} (${def.shortcut})`} side="bottom">
           <button
-            className="ghost"
-            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            aria-label="Toggle dark mode"
-            onClick={() => {
-              const next = theme === 'dark' ? 'light' : 'dark'
-              setTheme(next)
-              localStorage.setItem('excalidraw.theme', next)
-              document.documentElement.classList.toggle('theme-dark', next === 'dark')
-            }}
+            className={`relative grid size-9 place-items-center rounded-md text-foreground transition-colors hover:bg-hover${tool === def.id ? ' bg-accent-soft text-accent' : ''}`}
+            aria-label={def.label}
+            aria-pressed={tool === def.id}
+            onClick={() => activateTool(def.id)}
           >
-            <Icon name={theme === 'dark' ? 'sun' : 'moon'} /> <span className="hide-small">{theme === 'dark' ? 'Light' : 'Dark'}</span>
+            <def.icon size={18} strokeWidth={1.7} />
+            <span className="absolute right-1 bottom-0.5 text-[8px] leading-none font-semibold opacity-50">{def.shortcut}</span>
           </button>
         </Tooltip>
-        <Breadcrumbs items={[
-          { label: 'Dashboard', onClick: exitEditor, icon: <Icon name="arrowLeft" /> },
-          { label: title || 'Untitled' },
-        ]} />
-        <div className="scene-title-wrap">
+      ))}
+      <div className="mx-[3px] my-1 w-px self-stretch bg-line" />
+      <Menu
+        align="end"
+        contentClassName="tool-menu-content"
+        open={moreOpen}
+        onOpenChange={setMoreOpen}
+        trigger={({ onClick, open }) => {
+          const Last = TOOL_BY_ID[lastMoreTool]
+          return (
+            <div className={`flex items-center gap-0${open ? 'open' : ''}`}>
+              <Tooltip label={`${Last.label} (${Last.shortcut})`} side="bottom">
+                <button
+                  className={`relative grid size-9 place-items-center rounded-md rounded-r-none text-foreground transition-colors hover:bg-hover${tool === lastMoreTool ? ' bg-accent-soft text-accent' : ''}`}
+                  aria-label={Last.label}
+                  aria-pressed={tool === lastMoreTool}
+                  onClick={() => {
+                    activateTool(lastMoreTool)
+                    setMoreOpen(false)
+                  }}
+                >
+                  <Last.icon size={18} strokeWidth={1.7} />
+                </button>
+              </Tooltip>
+              <button
+                className={`relative grid h-9 w-5 place-items-center rounded-l-none text-muted transition-colors hover:bg-hover${open ? ' bg-accent-soft text-accent' : ''}`}
+                aria-label="More tools"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                onClick={onClick}
+              >
+                <ChevronDown size={13} />
+              </button>
+            </div>
+          )
+        }}
+      >
+        <span className="block px-[9px] pt-1 pb-1.5 text-[10.5px] font-semibold tracking-[0.06em] text-muted uppercase">More tools</span>
+        {MORE_TOOLS.map((def) => (
+          <button
+            key={def.id}
+            className={`flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 gap-2.5${tool === def.id ? ' bg-accent-soft text-accent' : ''}`}
+            role="menuitem"
+            onClick={() => {
+              activateTool(def.id)
+              setMoreOpen(false)
+            }}
+          >
+            <def.icon size={16} strokeWidth={1.7} />
+            <span className="flex-[1_1_auto] whitespace-nowrap">{def.label}</span>
+            <kbd>{def.shortcut}</kbd>
+          </button>
+        ))}
+        <hr />
+        <button
+          className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 gap-2.5"
+          role="menuitemcheckbox"
+          aria-checked={snapToShape}
+          onClick={() => {
+            setSnapToShape((value) => !value)
+            setMoreOpen(false)
+          }}
+        >
+          <Scan size={16} strokeWidth={1.7} />
+          <span className="flex-[1_1_auto] whitespace-nowrap">Draw to shape</span>
+          {snapToShape && <Check size={14} className="shrink-0 text-accent" />}
+          <kbd>Shift+X</kbd>
+        </button>
+      </Menu>
+    </div>
+  )
+
+  return (
+    <div className={`relative flex h-full flex-col overflow-hidden bg-surface touch-none overscroll-none ${theme === 'dark' ? '!bg-surface' : ''} ${zen ? '[&_.properties]:hidden [&_footer]:hidden' : ''}`} data-testid="editor">
+      <header className="absolute top-2 left-1/2 z-[60] flex h-auto w-max max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap-nowrap items-center justify-center gap-1 rounded-xl border border-line bg-paper/90 p-1.5 shadow-[0_12px_32px_-16px_rgba(20,20,40,0.32)] backdrop-blur-md [&_button]:size-9 [&_button]:shrink-0">
+        <input
+          ref={importInputRef}
+          type="file"
+          accept=".inkflow,.excalidraw,.json,application/json"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            if (!file) return
+            void file.text().then((text) => {
+              try {
+                const data = JSON.parse(text) as { elements?: SceneElement[] }
+                if (!data.elements?.length) throw new Error('No elements')
+                insertElements(
+                  data.elements.map((el) => ({ ...newElement(el.type), ...el, id: crypto.randomUUID() })),
+                  'Scene imported.',
+                )
+              } catch {
+                flash('That file is not a valid scene.')
+              }
+            })
+            event.target.value = ''
+          }}
+        />
+        <Tooltip label="Back to dashboard" side="bottom">
+          <button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={exitEditor} aria-label="Home" title="Home">
+            <img src="/icons/icon-32.png" alt="Inkflow" width="22" height="22" style={{ borderRadius: '50%' }} />
+          </button>
+        </Tooltip>
+        <div className="flex min-w-0 max-w-[190px] flex-[0_1_auto] items-center gap-2 pl-0.5">
           {editingTitle ? (
             <Input
               autoFocus
-              className="title-input input sm"
+              className="w-[260px] rounded-md border border-accent bg-paper px-[5px] py-px text-sm animate-in flex h-[30px] w-full min-w-0 items-center rounded-md border border-line bg-paper px-3 text-[13px] text-foreground shadow-sm transition-colors outline-none placeholder:text-muted focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 rounded-md px-2.5 text-xs"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               onBlur={() => setEditingTitle(false)}
@@ -1365,7 +1948,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             />
           ) : (
             <button
-              className="scene-title"
+              className="max-w-[170px] overflow-hidden rounded-md px-1 py-px text-left text-[13.5px] font-semibold whitespace-nowrap text-ellipsis hover:bg-hover"
               onClick={() => !readOnly && setEditingTitle(true)}
               title="Rename scene"
               disabled={readOnly}
@@ -1373,163 +1956,139 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               {title}
             </button>
           )}
-          <span className={`save-status ${status}`} title={error || statusLabel}>
-            {status === 'saving' ? <span className="spinner" /> : <span className="dot" />}
-            {statusLabel}
-          </span>
         </div>
-        <div className="top-right">
-          <div className="avatars">
-            {collaborators.slice(0, 4).map((user) => (
-              <span key={user.sub} className="avatar" title={user.name}>
-                {user.name.slice(0, 1).toUpperCase()}
-              </span>
+        <div className="mx-[3px] my-1 w-px self-stretch bg-line" />
+        {toolbarTools}
+        <div className="mx-[3px] my-1 w-px self-stretch bg-line" />
+        <div className="ml-auto flex items-center gap-1.5">
+          <Menu
+            align="end"
+            contentClassName="font-menu-content"
+            trigger={({ onClick, open }) => {
+              const button = (
+                <button
+                  className={`inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50 gap-[3px] px-[7px] text-muted hover:bg-surface hover:text-foreground${open ? ' bg-accent-soft text-accent' : ''}`}
+                  onClick={onClick}
+                  title="Font family"
+                  aria-label="Font family"
+                  aria-haspopup="menu"
+                  aria-expanded={open}
+                  disabled={readOnly}
+                >
+                  <span className="text-[17px] leading-none font-semibold" style={{ fontFamily: fontStack(activeFontId) }}>Aa</span>
+                  <ChevronDown size={13} />
+                </button>
+              )
+              return <Tooltip label="Font family" side="bottom">{button}</Tooltip>
+            }}
+          >
+            <span className="block px-[9px] pt-1 pb-1.5 text-[10.5px] font-semibold tracking-[0.06em] text-muted uppercase">Font family</span>
+            {FONTS.filter((font) => font.id !== 'hand' && font.id !== 'normal' && font.id !== 'code').map((font) => (
+              <button
+                key={font.id}
+                className={`flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 gap-2.5${activeFontId === font.id ? ' bg-accent-soft text-accent' : ''}`}
+                role="menuitemradio"
+                aria-checked={activeFontId === font.id}
+                onClick={() => updateStyle({ currentItemFontFamily: font.id })}
+              >
+                <span className="min-w-[26px] text-[17px] leading-[1.1]" style={{ fontFamily: font.stack }}>Aa</span>
+                <span className="flex-[1_1_auto] text-sm whitespace-nowrap" style={{ fontFamily: font.stack }}>{font.label}</span>
+                <span className="font-sans text-[10px] tracking-[0.05em] text-muted uppercase">{font.group}</span>
+                {activeFontId === font.id && <Check size={14} className="shrink-0 text-accent" />}
+              </button>
             ))}
-            {!token && (
-              <span className="avatar self" title={session.user?.name || 'You'}>
-                {(session.user?.name || 'Y').slice(0, 1).toUpperCase()}
-              </span>
-            )}
-          </div>
+          </Menu>
+          <Tooltip label="Undo (Ctrl+Z)" side="bottom">
+            <button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={undo} disabled={readOnly || !history.past.length} title="Undo (Ctrl+Z)" aria-label="Undo">
+              <Undo2 size={18} />
+            </button>
+          </Tooltip>
+          <Tooltip label="Redo (Ctrl+Shift+Z)" side="bottom">
+            <button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={redo} disabled={readOnly || !history.future.length} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+              <Redo2 size={18} />
+            </button>
+          </Tooltip>
           {!readOnly && (
-            <>
-              <Tooltip label="Comments" side="bottom">
-                <button className="ghost" onClick={() => setPanel('comments')} title="Comments">
-                  <Icon name="comment" /> <span className="hide-small">Comments</span>
-                </button>
-              </Tooltip>
-              <Tooltip label="Present" side="bottom">
-                <button className="ghost" onClick={startPresenting} title="Present">
-                  <Icon name="play" /> <span className="hide-small">Present</span>
-                </button>
-              </Tooltip>
-              <Tooltip label="Share scene" side="bottom">
-                <button className="primary" onClick={() => setPanel('share')} title="Share scene">
-                  <Icon name="share" /> Share
-                </button>
-              </Tooltip>
-            </>
+            <Tooltip label="Share scene" side="bottom">
+              <button className="inline-flex h-9 shrink-0 items-center justify-center gap-[7px] rounded-md bg-accent px-3.5 text-[13px] font-medium whitespace-nowrap text-white shadow-sm transition-colors hover:bg-accent-strong disabled:pointer-events-none disabled:opacity-50" onClick={() => runAction('share')} title="Share scene" aria-label="Share scene">
+                <Share2 size={18} />
+              </button>
+            </Tooltip>
           )}
           {readOnly && (
-            <span className="badge">
-              <Icon name="lock" /> View only
+            <span className="inline-flex items-center gap-[5px] rounded-full bg-surface px-[9px] py-1 text-[11.5px] whitespace-nowrap text-muted" title="View only">
+              <Lock size={16} />
             </span>
           )}
-          <Tooltip label="Documentation (?)" side="bottom">
-            <button
-              className="ghost"
-              title="Documentation (?)"
-              aria-label="Documentation"
-              onClick={() => setDocsOpen(true)}
-            >
-              <Icon name="keyboard" /> <span className="hide-small">Docs</span>
-            </button>
-          </Tooltip>
-          <Tooltip label="Command palette (Cmd/Ctrl+K)" side="bottom">
-            <button
-              className="ghost"
-              title="Command palette (Cmd/Ctrl+K)"
-              aria-label="Command palette"
-              onClick={() => setPaletteOpen(true)}
-            >
-              <Icon name="search" /> <span className="hide-small">Search</span>
-            </button>
-          </Tooltip>
-          <Tooltip label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} side="bottom">
-            <button className="ghost" title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} aria-label="Fullscreen" onClick={toggleFullscreen}>
-              <Icon name={isFullscreen ? 'x' : 'maximize'} /> <span className="hide-small">{isFullscreen ? 'Exit' : 'Fullscreen'}</span>
-            </button>
-          </Tooltip>
           {!token && (
             <Tooltip label="Menu" side="bottom">
-              <button className="ghost" title="Menu" onClick={() => setMenuOpen((v) => !v)} aria-label="Menu">
-                <Icon name="menu" /> <span className="hide-small">Menu</span>
+              <button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" title="Menu" onClick={() => setMenuOpen((v) => !v)} aria-label="Menu">
+                <MenuIcon size={18} />
               </button>
             </Tooltip>
           )}
         </div>
         {menuOpen && (
-          <div className="menu-dropdown" onMouseLeave={() => setMenuOpen(false)}>
-            <label className="menu-row">
-              <Icon name="folder" />
-              <input
-                type="file"
-                accept=".excalidraw,.json,application/json"
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (!file) return
-                  file.text().then((text) => {
-                    try {
-                      const data = JSON.parse(text) as { elements?: SceneElement[] }
-                      if (!data.elements?.length) throw new Error('No elements')
-                      insertElements(
-                        data.elements.map((el) => ({ ...newElement(el.type), ...el, id: crypto.randomUUID() })),
-                        'Scene imported.',
-                      )
-                    } catch {
-                      flash('That file is not a valid scene.')
-                    }
-                  })
-                  setMenuOpen(false)
-                }}
-              />
-              Open
-            </label>
-            <button className="menu-row" onClick={() => { applyTemplate('welcome'); setMenuOpen(false) }}>
+          <div className="absolute top-12 right-2.5 z-[60] min-w-[230px] rounded-xl border border-line bg-paper p-1.5 shadow-[0_18px_40px_-16px_rgba(20,20,40,0.3)]" onMouseLeave={() => setMenuOpen(false)}>
+            <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('importScene'); setMenuOpen(false) }}>
+              <Icon name="folder" /> Open
+            </button>
+            <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('templateWelcome'); setMenuOpen(false) }}>
               <Icon name="star" /> Load welcome template
             </button>
-            <button className="menu-row" onClick={() => { applyTemplate('flow'); setMenuOpen(false) }}>
-              <Icon name="frame" /> Load flow template
+            <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('templateFlow'); setMenuOpen(false) }}>
+              <Icon name="flow" /> Load flow template
             </button>
-            <button className="menu-row" onClick={() => { setPanel('export'); setMenuOpen(false) }}>
+            <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('export'); setMenuOpen(false) }}>
               <Icon name="download" /> Export image
             </button>
-            <button className="menu-row" onClick={() => { exportJson(elements, {}); setMenuOpen(false) }}>
+            <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('exportJson'); setMenuOpen(false) }}>
               <Icon name="code" /> Save to file
             </button>
             <hr />
-            <button className="menu-row" onClick={() => { fitToContent(); setMenuOpen(false) }}>
+            <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('zoomFit'); setMenuOpen(false) }}>
               <Icon name="maximize" /> Zoom to fit
             </button>
-            <button className="menu-row" onClick={() => { setGrid((g) => (g ? null : 20)); setMenuOpen(false) }}>
+            <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('grid'); setMenuOpen(false) }}>
               <Icon name="grid" /> Toggle grid
             </button>
-            <button
-              className="menu-row"
-              onClick={() => {
-                const next = theme === 'dark' ? 'light' : 'dark'
-                setTheme(next)
-                localStorage.setItem('excalidraw.theme', next)
-                document.documentElement.classList.toggle('theme-dark', next === 'dark')
-                setMenuOpen(false)
-              }}
-            >
+            <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('theme'); setMenuOpen(false) }}>
               <Icon name={theme === 'dark' ? 'sun' : 'moon'} /> {theme === 'dark' ? 'Light mode' : 'Dark mode'}
             </button>
-            <button className="menu-row" onClick={() => { setPanel('help'); setMenuOpen(false) }}>
+            {!readOnly && (
+              <>
+                <hr />
+                <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('comments'); setMenuOpen(false) }}>
+                  <Icon name="comment" /> Comments
+                </button>
+                <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('present'); setMenuOpen(false) }}>
+                  <Icon name="play" /> Present
+                </button>
+                <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('zen'); setMenuOpen(false) }}>
+                  <Icon name="maximize" /> {zen ? 'Leave zen mode' : 'Zen mode'}
+                </button>
+              </>
+            )}
+            <hr />
+            <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { setPaletteOpen(true); setMenuOpen(false) }}>
+              <Icon name="search" /> Command palette
+            </button>
+            <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('fullscreen'); setMenuOpen(false) }}>
+              <Icon name="maximize" /> {isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            </button>
+            <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('help'); setMenuOpen(false) }}>
               <Icon name="keyboard" /> Keyboard shortcuts
             </button>
-            <button className="menu-row" onClick={() => { setShowProperties((v) => { const next = !v; localStorage.setItem('inkflow.showProperties', String(next)); return next }); setMenuOpen(false) }}>
+            <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('properties'); setMenuOpen(false) }}>
               <Icon name="menu" /> {showProperties ? 'Hide' : 'Show'} properties panel
             </button>
-            <button className="menu-row" onClick={() => { setShowMinimap((v) => !v); setMenuOpen(false) }}>
+            <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('minimap'); setMenuOpen(false) }}>
               <Icon name="maximize" /> {showMinimap ? 'Hide' : 'Show'} minimap
             </button>
             {!readOnly && (
               <>
                 <hr />
-                <button
-                  className="menu-row danger"
-                  onClick={async () => {
-                    if (!confirm('Delete this scene? This cannot be undone.')) return
-                    try {
-                      await api.deleteScene(sceneId)
-                      onExit()
-                    } catch (e) {
-                      flash(e instanceof Error ? e.message : 'Could not delete.')
-                    }
-                  }}
-                >
+                <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 text-destructive hover:bg-danger-soft hover:text-destructive" onClick={() => { runAction('deleteScene'); setMenuOpen(false) }}>
                   <Icon name="trash" /> Delete scene
                 </button>
               </>
@@ -1538,37 +2097,10 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         )}
       </header>
 
-      <div className="editor-body">
-        {!readOnly && (
-          <aside className="toolbar" aria-label="Tools">
-            {TOOLS.map((item) => (
-              <Tooltip key={item.id} label={`${item.label} (${item.key})`} side="right">
-                <button
-                  className={`tool ${tool === item.id ? 'active' : ''}`}
-                  title={`${item.label} — ${item.key}`}
-                  aria-label={item.label}
-                  aria-pressed={tool === item.id}
-                  onClick={() => {
-                    setTool(item.id)
-                    if (item.id !== 'select') setSelected([])
-                  }}
-                >
-                  <Icon name={item.id} />
-                  <span className="tool-key">{item.key}</span>
-                </button>
-              </Tooltip>
-            ))}
-            <div className="toolbar-sep" />
-            <Tooltip label="Save selection to library" side="right">
-              <button className="tool" title="Save selection to library" onClick={() => void saveLibrary()} aria-label="Save to library">
-                <Icon name="library" />
-              </button>
-            </Tooltip>
-          </aside>
-        )}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
 
         <div
-          className={`canvas-wrap tool-${tool}`}
+          className={`absolute inset-0 overflow-hidden bg-paper touch-none ${tool === 'select' ? 'cursor-default' : tool === 'hand' ? 'cursor-grab active:cursor-grabbing' : tool === 'text' ? 'cursor-text' : tool === 'eraser' ? 'cursor-cell' : 'cursor-crosshair'}`}
           role="application"
           aria-label="Drawing canvas. Use keyboard shortcuts for tools and editing."
           ref={wrapperRef}
@@ -1589,7 +2121,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             if (target && target.type !== 'arrow') beginTextEdit(target)
           }}
         >
-          <svg ref={svgRef} className="canvas-svg" style={{ background: canvasBg }}>
+          <svg ref={svgRef} className="block h-full w-full select-none" style={{ background: canvasBg }}>
             {grid && (
               <g opacity={theme === 'dark' ? 0.16 : 0.6}>
                 <defs>
@@ -1611,29 +2143,51 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             />
           </svg>
 
-          {selectedBounds && !readOnly && (
-            <svg className="selection-overlay">
+          {elements.filter((el) => el.type === 'embed' && el.embedUrl).map((el) => {
+          const b = elementBounds(el)
+          const spot = toScreen(b.x, b.y)
+          return (
+            <div
+              key={el.id}
+              className={`absolute overflow-hidden rounded-[10px] border border-line bg-white shadow-[0_6px_20px_-12px_rgba(20,20,40,0.4)]${selected.includes(el.id) ? 'outline-2 outline-accent outline-offset-1' : ''}`}
+              style={{ left: spot.x, top: spot.y, width: b.width * view.zoom, height: b.height * view.zoom }}
+            >
+              <iframe
+                src={el.embedUrl}
+                title={el.embedUrl}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+                tabIndex={-1}
+              />
+              <span className="absolute inset-x-0 bottom-0 overflow-hidden bg-white/85 px-2 py-[3px] text-[10.5px] whitespace-nowrap text-ellipsis text-[#6b7280]">{el.embedUrl}</span>
+            </div>
+          )
+        })}
+
+        {selectedBounds && !readOnly && (
+            <svg className="pointer-events-none absolute inset-0 h-full w-full">
               {(() => {
                 const topLeft = toScreen(selectedBounds.x, selectedBounds.y)
                 const w = selectedBounds.width * view.zoom
                 const h = selectedBounds.height * view.zoom
                 return (
                   <>
-                    <rect x={topLeft.x} y={topLeft.y} width={w} height={h} className="selection-box" />
+                    <rect x={topLeft.x} y={topLeft.y} width={w} height={h} className="fill-none stroke-accent" />
                     {selected.length === 1 && selectedElements[0]?.type !== 'arrow' && selectedElements[0]?.type !== 'line' &&
                       (['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as Handle[]).map((handle) => {
                         const hx =
                           handle.includes('w') ? topLeft.x : handle.includes('e') ? topLeft.x + w : topLeft.x + w / 2
                         const hy =
                           handle.includes('n') ? topLeft.y : handle.includes('s') ? topLeft.y + h : topLeft.y + h / 2
-                        return <rect key={handle} x={hx - 4} y={hy - 4} width={8} height={8} className="handle" />
+                        return <rect key={handle} x={hx - 4} y={hy - 4} width={8} height={8} className="fill-white stroke-accent" />
                       })}
                     {selected.length === 1 && (selectedElements[0]?.type === 'arrow' || selectedElements[0]?.type === 'line') && selectedElements[0]?.points && (
                       <>
                         {selectedElements[0].points.map((point, index) => {
                           if (index !== 0 && index !== selectedElements[0]!.points!.length - 1) return null
                           const spot = toScreen(selectedElements[0]!.x + point.x, selectedElements[0]!.y + point.y)
-                          return <circle key={index} cx={spot.x} cy={spot.y} r={6} className="handle" />
+                          return <circle key={index} cx={spot.x} cy={spot.y} r={6} className="fill-white stroke-accent" />
                         })}
                       </>
                     )}
@@ -1645,7 +2199,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
           {rubber && (
             <div
-              className="rubber-band"
+              className="pointer-events-none absolute rounded-[3px] border border-accent bg-accent/10"
               style={{
                 left: (rubber.x - view.scrollX) * view.zoom,
                 top: (rubber.y - view.scrollY) * view.zoom,
@@ -1656,15 +2210,31 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           )}
 
           {laser.length > 1 && (
-            <svg className="laser-layer">
+            <svg className={`pointer-events-none absolute inset-0 h-full w-full${laserFading ? 'animate-[laserFadeOut_1200ms_ease-out_forwards]' : ''}`}>
               <polyline
                 points={laser.map((point) => {
                   const spot = toScreen(point.x, point.y)
                   return `${spot.x},${spot.y}`
                 }).join(' ')}
                 fill="none"
-                stroke="#e03131"
+                stroke={tokenColor('--laser') || '#e03131'}
                 strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          )}
+
+          {lassoPoints.length > 1 && (
+            <svg className="pointer-events-none absolute inset-0 h-full w-full">
+              <polyline
+                points={lassoPoints.map((point) => {
+                  const spot = toScreen(point.x, point.y)
+                  return `${spot.x},${spot.y}`
+                }).join(' ')}
+                fill={tokenColor('--lasso-fill') || 'rgba(59,130,246,0.08)'}
+                stroke={tokenColor('--info') || '#3b82f6'}
+                strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
@@ -1678,7 +2248,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               return (
                 <button
                   key={comment.id}
-                  className="comment-pin"
+                  className="absolute z-[14] grid size-[26px] -translate-x-1/2 -translate-y-full cursor-pointer place-items-center rounded-[50%_50%_50%_4px] border-2 border-white bg-[#f08c00] text-[11.5px] font-semibold text-white shadow-[0_4px_12px_-4px_rgba(0,0,0,0.35)] hover:bg-[#d97a00]"
                   style={{ left: spot.x, top: spot.y }}
                   title={comment.body}
                   onClick={(event) => {
@@ -1694,7 +2264,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           {collaborators.map((user) => {
             const spot = toScreen(user.x, user.y)
             return (
-              <div key={user.sub} className="collab-cursor" style={{ left: spot.x, top: spot.y }}>
+              <div key={user.sub} className="pointer-events-none absolute z-[12] flex items-start text-success [&_span]:mt-3 [&_span]:rounded-md [&_span]:bg-success [&_span]:px-1.5 [&_span]:py-px [&_span]:text-[10.5px] [&_span]:whitespace-nowrap [&_span]:text-white" style={{ left: spot.x, top: spot.y }}>
                 <Icon name="cursor" />
                 <span>{user.name}</span>
               </div>
@@ -1710,14 +2280,14 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             return (
               <textarea
                 autoFocus
-                className="text-editor"
+                className="absolute z-[15] resize-none overflow-hidden rounded-[2px] border-0 bg-transparent p-0 leading-[1.25] outline-2 outline-accent outline-offset-1"
                 style={{
                   left: spot.x,
                   top: spot.y,
                   width: Math.max(b.width * view.zoom, 60),
                   height: Math.max(b.height * view.zoom, fontSize * 1.4),
                   fontSize,
-                  fontFamily: el.fontFamily === 'code' ? 'monospace' : el.fontFamily === 'normal' ? 'system-ui' : HAND_FONT_FALLBACK,
+                  fontFamily: fontStack(el.fontFamily),
                   color: el.strokeColor,
                   textAlign: el.type === 'text' ? el.textAlign : 'center',
                 }}
@@ -1741,7 +2311,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
           {contextMenu && (
             <div
-              className="context-menu"
+              className="absolute z-30 min-w-[180px] rounded-[10px] border border-line bg-paper p-[5px] shadow-[0_16px_34px_-16px_rgba(20,20,40,0.3)] [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-2 [&_button]:rounded-md [&_button]:px-[9px] [&_button]:py-[7px] [&_button]:text-left [&_button]:text-xs [&_hr]:my-1 [&_hr]:border-t [&_hr]:border-line"
               style={{ left: contextMenu.x, top: contextMenu.y }}
               onMouseLeave={() => setContextMenu(null)}
             >
@@ -1771,15 +2341,15 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           )}
 
           {readOnly && (
-            <div className="readonly-banner">
+            <div className="pointer-events-none absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-[7px] rounded-full border border-line bg-paper px-3.5 py-1.5 text-xs text-muted shadow-[0_8px_20px_-12px_rgba(0,0,0,0.3)]">
               <Icon name="lock" /> You are viewing a shared scene. Scroll to move, pinch to zoom.
             </div>
           )}
         </div>
 
         {!readOnly && panel !== 'comments' && showProperties && (
-          <aside className="properties" aria-label="Properties">
-            <div className="prop-tabs">
+          <aside className="absolute top-16 right-4 z-[18] flex max-h-[calc(100%-140px)] w-56 flex-col overflow-hidden rounded-xl border border-line bg-paper shadow-[0_12px_30px_-18px_rgba(20,20,40,0.3)]" aria-label="Properties">
+            <div className="flex items-center gap-1.5 border-b border-line px-2.5 py-2 text-xs text-muted [&_button]:grid [&_button]:size-7 [&_button]:place-items-center [&_button]:rounded-md [&_button]:text-muted [&_button]:hover:bg-accent-soft [&_button]:hover:text-accent">
               <IconButton
                 variant={panel === 'library' ? 'default' : 'ghost'}
                 size="sm"
@@ -1792,180 +2362,220 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               <span>{selected.length ? `${selected.length} selected` : 'Canvas'}</span>
             </div>
             {panel === 'library' ? (
-              <div className="library-panel">
-                <h3>Shapes</h3>
-                <div className="library-grid">
+              <div className="min-h-0 flex-[1_1_auto] overflow-y-auto px-2.5 py-2 [&_h3]:mt-3 [&_h3]:mb-2 [&_h3]:text-[11px] [&_h3]:font-semibold [&_h3]:tracking-[0.06em] [&_h3]:text-muted [&_h3]:uppercase">
+                <h3>Shapes library</h3>
+                <p className="text-muted text-[11.5px] mb-2.5 leading-[1.45]">
+                  Save the shapes you select once, then add them to any scene. A saved group is called a shape pack.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
                   {[
                     { name: 'Process', kind: 'flow' },
                     { name: 'Welcome', kind: 'welcome' },
                   ].map((item) => (
-                    <button key={item.name} className="library-card" onClick={() => applyTemplate(item.kind as 'flow' | 'welcome')}>
+                    <button key={item.name} className="flex flex-col items-center gap-1.5 rounded-[10px] border border-line bg-surface px-2 py-3.5 text-[11.5px] text-[#505096] hover:border-accent dark:bg-elevated" onClick={() => applyTemplate(item.kind as 'flow' | 'welcome')}>
                       <Icon name={item.kind === 'flow' ? 'flow' : 'sparkles'} />
                       <span>{item.name}</span>
                     </button>
                   ))}
                 </div>
-                <h3>Your library</h3>
-                {(workspace?.libraries ?? []).length === 0 && <p className="muted small">Select shapes and press the library button to save them here.</p>}
-                <div className="library-list">
-                  {(workspace?.libraries ?? []).map((item) => (
-                    <button
-                      key={item.id}
-                      className="library-item"
-                      onClick={() => {
-                        const copies = item.elements.map((el) => ({
-                          ...newElement(el.type),
-                          ...el,
-                          id: crypto.randomUUID(),
-                        }))
-                        const box = boundsOf(copies)
-                        const offset = box ? { x: view.scrollX + 80 - box.x, y: view.scrollY + 80 - box.y } : { x: 0, y: 0 }
-                        insertElements(
-                          copies.map((el) => ({ ...el, x: el.x + offset.x, y: el.y + offset.y })),
-                          'Library item added.',
-                        )
-                      }}
-                      title={`Insert ${item.name}`}
-                    >
-                      <span>{item.name}</span>
-                      <span className="muted small">{item.elements.length}</span>
-                    </button>
+                <h3>Saved shapes</h3>
+                {libraries.length === 0 && (
+                  <p className="text-muted text-xs">No saved shapes yet. Select shapes on the canvas, then press “Save selection”.</p>
+                )}
+                <div className="mb-3 flex flex-col gap-1.5">
+                  {libraries.map((item) => (
+                    <div key={item.id} className="flex w-full items-center gap-2 rounded-[10px] border border-line bg-paper p-1.5 text-left hover:border-accent focus-visible:border-accent">
+                      <button
+                        className="grid h-10 w-[54px] flex-[0_0_auto] place-items-center overflow-hidden rounded-md bg-surface [&_svg]:block [&_svg]:size-full"
+                        aria-label={`Insert ${item.name}`}
+                        title={`Insert ${item.name}`}
+                        onClick={() => insertPack(item)}
+                        dangerouslySetInnerHTML={{
+                          __html: renderSceneSvg(item.elements, { background: 'transparent' }).svg,
+                        }}
+                      />
+                      <button className="flex min-w-0 flex-[1_1_auto] flex-col items-start gap-px p-0 text-left" onClick={() => insertPack(item)} title={`Insert ${item.name}`}>
+                        <span className="max-w-full overflow-hidden text-xs font-semibold whitespace-nowrap text-ellipsis">{item.name}</span>
+                        <span className="text-[10.5px] text-muted">
+                          {item.elements.length} shape{item.elements.length === 1 ? '' : 's'}
+                        </span>
+                      </button>
+                      {!readOnly && (
+                        <button
+                          className="grid size-[26px] flex-[0_0_auto] place-items-center rounded-md text-muted hover:bg-danger-soft hover:text-destructive"
+                          title={`Delete ${item.name}`}
+                          aria-label={`Delete ${item.name}`}
+                          onClick={() => void deletePack(item)}
+                        >
+                          <Icon name="trash" size={14} />
+                        </button>
+                      )}
+                    </div>
                   ))}
                 </div>
-                <button className="ghost full" onClick={() => void saveLibrary()}>
-                  <Icon name="plus" /> Save selection
+                <button className="inline-flex h-9 shrink-0 items-center justify-center gap-[7px] rounded-md bg-accent px-3.5 text-[13px] font-medium whitespace-nowrap text-white shadow-sm transition-colors hover:bg-accent-strong disabled:pointer-events-none disabled:opacity-50 w-full justify-start" onClick={openSaveDialog} disabled={!selected.length} title="Save the selected shapes as a shape pack">
+                  <Icon name="plus" /> Save selection{selected.length ? ` (${selected.length})` : ''}
                 </button>
               </div>
             ) : selected.length ? (
-              <div className="props-inner">
-                <div className="prop-group">
-                  <span className="prop-label">Stroke</span>
-                  <div className="swatches">
+              <div className="min-h-0 flex-[1_1_auto] overflow-y-auto px-2.5 py-2">
+                <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
+                  <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Stroke</span>
+                  <div className="flex flex-wrap gap-[5px]">
                     {STROKE_COLORS.map((color) => (
                       <button
                         key={color}
-                        className={`swatch ${currentStroke === color ? 'active' : ''}`}
+                        className={`relative size-[22px] overflow-hidden rounded-md border-[1.5px] border-black/10${currentStroke === color ? 'bg-paper text-foreground shadow-sm' : ''}`}
                         style={{ background: color }}
                         onClick={() => updateStyle({ currentItemStrokeColor: color })}
                         aria-label={`Stroke ${color}`}
                       />
                     ))}
-                    <label className="swatch custom" title="Custom color">
-                      <input type="color" value={currentStroke} onChange={(e) => updateStyle({ currentItemStrokeColor: e.target.value })} />
-                    </label>
+                    <ColorPicker
+                      value={currentStroke}
+                      onChange={(color) => updateStyle({ currentItemStrokeColor: color })}
+                      label="Stroke color"
+                    />
                   </div>
                 </div>
                 {selectedElements.some((el) => el.type !== 'arrow' && el.type !== 'line' && el.type !== 'freedraw' && el.type !== 'text') && (
-                  <div className="prop-group">
-                    <span className="prop-label">Background</span>
-                    <div className="swatches">
+                  <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
+                    <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Background</span>
+                    <div className="flex flex-wrap gap-[5px]">
                       {BACKGROUND_COLORS.map((color) => (
                         <button
                           key={color}
-                          className={`swatch ${color === 'transparent' ? 'transparent' : ''} ${(selectedElements[0]?.backgroundColor ?? '') === color ? 'active' : ''}`}
+                          className={`relative size-[22px] overflow-hidden rounded-md border-[1.5px] border-black/10${color === 'transparent' ? 'bg-[repeating-conic-gradient(#e9e9e9_0_25%,#fff_0_50%)] bg-[length:10px_10px]' : ''}${(selectedElements[0]?.backgroundColor ?? '') === color ? ' shadow-[0_0_0_2px_var(--paper),0_0_0_3.5px_var(--accent)]' : ''}`}
                           style={{ background: color === 'transparent' ? undefined : color }}
                           onClick={() => updateStyle({ currentItemBackgroundColor: color })}
                           aria-label={`Fill ${color}`}
                         />
                       ))}
+                      <ColorPicker
+                        value={selectedElements[0]?.backgroundColor ?? style.currentItemBackgroundColor}
+                        onChange={(color) => updateStyle({ currentItemBackgroundColor: color })}
+                        label="Fill color"
+                        allowTransparent
+                      />
                     </div>
-                    <div className="segmented">
+                    <div className="flex gap-0.5 rounded-md bg-surface p-0.5 dark:bg-hover [&_button]:flex [&_button]:flex-1 [&_button]:items-center [&_button]:justify-center [&_button]:gap-[3px] [&_button]:rounded-md [&_button]:px-[3px] [&_button]:py-[5px] [&_button]:text-[10.5px] [&_button]:text-muted [&_button]:capitalize">
                       {(['hachure', 'cross-hatch', 'solid'] as FillStyle[]).map((fill) => (
-                        <button key={fill} className={(selectedElements[0]?.fillStyle ?? style.currentItemFillStyle) === fill ? 'active' : ''} onClick={() => updateStyle({ currentItemFillStyle: fill })}>
+                        <button key={fill} className={(selectedElements[0]?.fillStyle ?? style.currentItemFillStyle) === fill ? 'bg-paper text-foreground shadow-sm' : ''} onClick={() => updateStyle({ currentItemFillStyle: fill })}>
+                          <span className={`mr-1 inline-block size-3 rounded-[3px] border border-current align-middle${fill}`} />
                           {fill === 'hachure' ? 'Hachure' : fill === 'cross-hatch' ? 'Cross' : 'Solid'}
                         </button>
                       ))}
                     </div>
                   </div>
                 )}
-                <div className="prop-group">
-                  <span className="prop-label">Stroke width</span>
-                  <div className="segmented">
+                <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
+                  <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Stroke width</span>
+                  <div className="flex gap-0.5 rounded-md bg-surface p-0.5 dark:bg-hover [&_button]:flex [&_button]:flex-1 [&_button]:items-center [&_button]:justify-center [&_button]:gap-[3px] [&_button]:rounded-md [&_button]:px-[3px] [&_button]:py-[5px] [&_button]:text-[10.5px] [&_button]:text-muted [&_button]:capitalize">
                     {[1, 2, 4].map((width) => (
-                      <button key={width} className={(selectedElements[0]?.strokeWidth ?? style.currentItemStrokeWidth) === width ? 'active' : ''} onClick={() => updateStyle({ currentItemStrokeWidth: width })}>
-                        <span className={`line-preview w${width}`} />
+                      <button key={width} className={(selectedElements[0]?.strokeWidth ?? style.currentItemStrokeWidth) === width ? 'bg-paper text-foreground shadow-sm' : ''} onClick={() => updateStyle({ currentItemStrokeWidth: width })}>
+                        <span className={`inline-block h-0.5 w-[22px] bg-current w${width}`} />
                       </button>
                     ))}
                   </div>
                 </div>
-                <div className="prop-group">
-                  <span className="prop-label">Stroke style</span>
-                  <div className="segmented">
+                <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
+                  <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Stroke style</span>
+                  <div className="flex gap-0.5 rounded-md bg-surface p-0.5 dark:bg-hover [&_button]:flex [&_button]:flex-1 [&_button]:items-center [&_button]:justify-center [&_button]:gap-[3px] [&_button]:rounded-md [&_button]:px-[3px] [&_button]:py-[5px] [&_button]:text-[10.5px] [&_button]:text-muted [&_button]:capitalize">
                     {(['solid', 'dashed', 'dotted'] as StrokeStyle[]).map((stroke) => (
-                      <button key={stroke} className={(selectedElements[0]?.strokeStyle ?? style.currentItemStrokeStyle) === stroke ? 'active' : ''} onClick={() => updateStyle({ currentItemStrokeStyle: stroke })}>
-                        <span className={`line-preview ${stroke}`} />
+                      <button key={stroke} className={(selectedElements[0]?.strokeStyle ?? style.currentItemStrokeStyle) === stroke ? 'bg-paper text-foreground shadow-sm' : ''} onClick={() => updateStyle({ currentItemStrokeStyle: stroke })}>
+                        <span className={`inline-block h-0.5 w-[22px] bg-current${stroke}`} />
                       </button>
                     ))}
                   </div>
                 </div>
-                <div className="prop-group">
-                  <span className="prop-label">Sloppiness</span>
-                  <div className="segmented">
+                <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
+                  <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Sloppiness</span>
+                  <div className="flex gap-0.5 rounded-md bg-surface p-0.5 dark:bg-hover [&_button]:flex [&_button]:flex-1 [&_button]:items-center [&_button]:justify-center [&_button]:gap-[3px] [&_button]:rounded-md [&_button]:px-[3px] [&_button]:py-[5px] [&_button]:text-[10.5px] [&_button]:text-muted [&_button]:capitalize">
                     {[0, 1, 2].map((roughness) => (
-                      <button key={roughness} className={(selectedElements[0]?.roughness ?? style.currentItemRoughness) === roughness ? 'active' : ''} onClick={() => updateStyle({ currentItemRoughness: roughness })}>
+                      <button key={roughness} className={(selectedElements[0]?.roughness ?? style.currentItemRoughness) === roughness ? 'bg-paper text-foreground shadow-sm' : ''} onClick={() => updateStyle({ currentItemRoughness: roughness })}>
                         {roughness === 0 ? 'Sharp' : roughness === 1 ? 'Sketchy' : 'Loose'}
                       </button>
                     ))}
                   </div>
                 </div>
-                <div className="prop-group">
-                  <span className="prop-label">Corners</span>
-                  <div className="segmented">
+                <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
+                  <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Corners</span>
+                  <div className="flex gap-0.5 rounded-md bg-surface p-0.5 dark:bg-hover [&_button]:flex [&_button]:flex-1 [&_button]:items-center [&_button]:justify-center [&_button]:gap-[3px] [&_button]:rounded-md [&_button]:px-[3px] [&_button]:py-[5px] [&_button]:text-[10.5px] [&_button]:text-muted [&_button]:capitalize">
                     {[0, 0.6].map((roundness) => (
-                      <button key={roundness} className={(selectedElements[0]?.roundness ?? 0) === roundness ? 'active' : ''} onClick={() => updateStyle({ currentItemRoundness: roundness })}>
+                      <button key={roundness} className={(selectedElements[0]?.roundness ?? 0) === roundness ? 'bg-paper text-foreground shadow-sm' : ''} onClick={() => updateStyle({ currentItemRoundness: roundness })}>
                         {roundness === 0 ? 'Sharp' : 'Round'}
                       </button>
                     ))}
                   </div>
                 </div>
                 {selectedElements.some((el) => el.type === 'arrow') && (
-                  <div className="prop-group">
-                    <span className="prop-label">Arrowheads</span>
-                    <div className="arrow-grid">
-                      <select
-                        value={selectedElements.find((el) => el.type === 'arrow')?.startArrowhead ?? 'none'}
-                        onChange={(e) => patchSelected({ startArrowhead: e.target.value as Arrowhead })}
-                        aria-label="Start arrowhead"
-                      >
-                        {['none', 'arrow', 'triangle', 'dot', 'bar'].map((head) => (
-                          <option key={head} value={head}>{head}</option>
+                  <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
+                    <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Arrowheads</span>
+                    <div className="grid grid-cols-2 gap-1.5 [&_select]:w-full [&_select]:rounded-md [&_select]:border [&_select]:border-line [&_select]:bg-paper [&_select]:px-1.5 [&_select]:py-[5px] [&_select]:text-[11.5px]">
+                      <div className="flex gap-0.5 rounded-md bg-surface p-0.5 dark:bg-hover [&_button]:flex [&_button]:flex-1 [&_button]:items-center [&_button]:justify-center [&_button]:gap-[3px] [&_button]:rounded-md [&_button]:px-[3px] [&_button]:py-[5px] [&_button]:text-[10.5px] [&_button]:text-muted [&_button]:capitalize">
+                        {(['none', 'arrow', 'triangle', 'dot', 'bar'] as Arrowhead[]).map((head) => (
+                          <button
+                            key={head}
+                            className={(selectedElements.find((el) => el.type === 'arrow')?.startArrowhead ?? 'none') === head ? 'bg-paper text-foreground shadow-sm' : ''}
+                            onClick={() => updateStyle({ currentItemStartArrowhead: head })}
+                            title={`Start: ${head}`}
+                            aria-label={`Start arrowhead ${head}`}
+                          >
+                            <svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                              {head === 'none' && <line x1="2" y1="5" x2="14" y2="5" />}
+                              {head === 'arrow' && (<><line x1="2" y1="5" x2="14" y2="5" /><polyline points="10,2 14,5 10,8" /></>)}
+                              {head === 'triangle' && (<><line x1="2" y1="5" x2="11" y2="5" /><polygon points="11,2 15,5 11,8" fill="currentColor" stroke="none" /></>)}
+                              {head === 'dot' && (<><line x1="2" y1="5" x2="10" y2="5" /><circle cx="13" cy="5" r="2.5" fill="currentColor" stroke="none" /></>)}
+                              {head === 'bar' && (<><line x1="2" y1="5" x2="12" y2="5" /><line x1="14" y1="2" x2="14" y2="8" /></>)}
+                            </svg>
+                          </button>
                         ))}
-                      </select>
-                      <select
-                        value={selectedElements.find((el) => el.type === 'arrow')?.endArrowhead ?? 'arrow'}
-                        onChange={(e) => patchSelected({ endArrowhead: e.target.value as Arrowhead })}
-                        aria-label="End arrowhead"
-                      >
-                        {['none', 'arrow', 'triangle', 'dot', 'bar'].map((head) => (
-                          <option key={head} value={head}>{head}</option>
+                      </div>
+                      <div className="flex gap-0.5 rounded-md bg-surface p-0.5 dark:bg-hover [&_button]:flex [&_button]:flex-1 [&_button]:items-center [&_button]:justify-center [&_button]:gap-[3px] [&_button]:rounded-md [&_button]:px-[3px] [&_button]:py-[5px] [&_button]:text-[10.5px] [&_button]:text-muted [&_button]:capitalize">
+                        {(['none', 'arrow', 'triangle', 'dot', 'bar'] as Arrowhead[]).map((head) => (
+                          <button
+                            key={head}
+                            className={(selectedElements.find((el) => el.type === 'arrow')?.endArrowhead ?? 'arrow') === head ? 'bg-paper text-foreground shadow-sm' : ''}
+                            onClick={() => updateStyle({ currentItemEndArrowhead: head })}
+                            title={`End: ${head}`}
+                            aria-label={`End arrowhead ${head}`}
+                          >
+                            <svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                              {head === 'none' && <line x1="2" y1="5" x2="14" y2="5" />}
+                              {head === 'arrow' && (<><line x1="2" y1="5" x2="14" y2="5" /><polyline points="10,2 14,5 10,8" /></>)}
+                              {head === 'triangle' && (<><line x1="2" y1="5" x2="11" y2="5" /><polygon points="11,2 15,5 11,8" fill="currentColor" stroke="none" /></>)}
+                              {head === 'dot' && (<><line x1="2" y1="5" x2="10" y2="5" /><circle cx="13" cy="5" r="2.5" fill="currentColor" stroke="none" /></>)}
+                              {head === 'bar' && (<><line x1="2" y1="5" x2="12" y2="5" /><line x1="14" y1="2" x2="14" y2="8" /></>)}
+                            </svg>
+                          </button>
                         ))}
-                      </select>
+                      </div>
                     </div>
                   </div>
                 )}
                 {selectedElements.some((el) => el.type === 'text' || el.text) && (
-                  <div className="prop-group">
-                    <span className="prop-label">Text</span>
-                    <div className="segmented">
+                  <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
+                    <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Text</span>
+                    <div className="flex gap-0.5 rounded-md bg-surface p-0.5 dark:bg-hover [&_button]:flex [&_button]:flex-1 [&_button]:items-center [&_button]:justify-center [&_button]:gap-[3px] [&_button]:rounded-md [&_button]:px-[3px] [&_button]:py-[5px] [&_button]:text-[10.5px] [&_button]:text-muted [&_button]:capitalize">
                       {(['hand', 'normal', 'code'] as FontFamily[]).map((family) => (
-                        <button key={family} className={(selectedElements.find((el) => el.type === 'text')?.fontFamily ?? 'hand') === family ? 'active' : ''} onClick={() => updateStyle({ currentItemFontFamily: family })}>
+                        <button key={family} className={(selectedElements.find((el) => el.type === 'text')?.fontFamily ?? 'hand') === family ? 'bg-paper text-foreground shadow-sm' : ''} onClick={() => updateStyle({ currentItemFontFamily: family })}>
                           {family === 'hand' ? 'Hand' : family === 'normal' ? 'Normal' : 'Code'}
                         </button>
                       ))}
                     </div>
-                    <div className="row gap">
+                    <div className="flex items-center gap-2">
                       <input
                         type="number"
                         min={8}
                         max={120}
-                        className="small-input"
+                        className="h-7 w-full min-w-0 rounded-md border border-line bg-paper px-1.5 py-[5px] text-[11.5px] text-foreground transition-colors outline-none placeholder:text-muted focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-ring"
                         value={selectedElements.find((el) => el.type === 'text')?.fontSize ?? style.currentItemFontSize}
                         onChange={(e) => updateStyle({ currentItemFontSize: Number(e.target.value) })}
                         aria-label="Font size"
                       />
-                      <div className="segmented">
+                      <div className="flex gap-0.5 rounded-md bg-surface p-0.5 dark:bg-hover [&_button]:flex [&_button]:flex-1 [&_button]:items-center [&_button]:justify-center [&_button]:gap-[3px] [&_button]:rounded-md [&_button]:px-[3px] [&_button]:py-[5px] [&_button]:text-[10.5px] [&_button]:text-muted [&_button]:capitalize">
                         {(['left', 'center', 'right'] as const).map((align) => (
-                          <button key={align} className={(selectedElements.find((el) => el.type === 'text')?.textAlign ?? 'center') === align ? 'active' : ''} onClick={() => updateStyle({ currentItemTextAlign: align })}>
+                          <button key={align} className={(selectedElements.find((el) => el.type === 'text')?.textAlign ?? 'center') === align ? 'bg-paper text-foreground shadow-sm' : ''} onClick={() => updateStyle({ currentItemTextAlign: align })}>
                             {align}
                           </button>
                         ))}
@@ -1973,8 +2583,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                     </div>
                   </div>
                 )}
-                <div className="prop-group">
-                  <span className="prop-label">Opacity</span>
+                <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
+                  <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Opacity</span>
                   <input
                     type="range"
                     min={10}
@@ -1983,58 +2593,63 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                     value={selectedElements[0]?.opacity ?? style.currentItemOpacity}
                     onChange={(e) => updateStyle({ currentItemOpacity: Number(e.target.value) })}
                   />
-                  <span className="muted small">{selectedElements[0]?.opacity ?? style.currentItemOpacity}%</span>
+                  <span className="text-muted text-xs">{selectedElements[0]?.opacity ?? style.currentItemOpacity}%</span>
                 </div>
-                <div className="prop-group">
-                  <span className="prop-label">Layers</span>
-                  <div className="row gap wrap">
-                    <button className="ghost small" onClick={() => {
+                <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
+                  <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Layers</span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => {
                       const ids = new Set(selected)
                       commit([...elements.filter((el) => !ids.has(el.id)), ...elements.filter((el) => ids.has(el.id))])
                     }}>Bring to front</button>
-                    <button className="ghost small" onClick={() => {
+                    <button className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => {
                       const ids = new Set(selected)
                       commit([...elements.filter((el) => ids.has(el.id)), ...elements.filter((el) => !ids.has(el.id))])
                     }}>Send to back</button>
-                    <button className="ghost small" onClick={() => {
+                    <button className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => {
                       const target = [...selectedElements].reverse()
                       commit([...elements.filter((el) => !selected.includes(el.id)), ...target])
                     }}>Forward</button>
-                    <button className="ghost small" onClick={() => {
+                    <button className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => {
                       commit([...selectedElements, ...elements.filter((el) => !selected.includes(el.id))])
                     }}>Backward</button>
                   </div>
                 </div>
-                <div className="prop-actions">
-                  <button className="ghost small" onClick={duplicateSelected}><Icon name="copy" /> Duplicate</button>
-                  <button className="ghost small" onClick={() => patchSelected({ locked: !selectedElements[0]?.locked })}>
+                <div className="flex flex-wrap gap-1 pt-2.5 [&_button]:rounded-md [&_button]:border [&_button]:border-line [&_button]:px-2 [&_button]:py-1 [&_button]:text-[11.5px]">
+                  <button className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={duplicateSelected}><Icon name="copy" /> Duplicate</button>
+                  <button className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => patchSelected({ locked: !selectedElements[0]?.locked })}>
                     <Icon name="lock" /> {selectedElements[0]?.locked ? 'Unlock' : 'Lock'}
                   </button>
-                  <button className="ghost small danger" onClick={deleteSelected}><Icon name="trash" /> Delete</button>
+                  <button className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50 text-destructive hover:bg-danger-soft hover:text-destructive" onClick={deleteSelected}><Icon name="trash" /> Delete</button>
                 </div>
               </div>
             ) : (
-              <div className="props-inner">
-                <div className="prop-group">
-                  <span className="prop-label">Canvas background</span>
-                  <div className="swatches">
+              <div className="min-h-0 flex-[1_1_auto] overflow-y-auto px-2.5 py-2">
+                <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
+                  <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Canvas background</span>
+                  <div className="flex flex-wrap gap-[5px]">
                     {(theme === 'dark' ? DARK_CANVAS_SWATCHES : LIGHT_CANVAS_SWATCHES).map((color) => (
                       <button
                         key={color}
-                        className={`swatch ${canvasBg.toLowerCase() === color.toLowerCase() ? 'active' : ''}`}
+                        className={`relative size-[22px] overflow-hidden rounded-md border-[1.5px] border-black/10${canvasBg.toLowerCase() === color.toLowerCase() ? 'bg-paper text-foreground shadow-sm' : ''}`}
                         style={{ background: color }}
                         onClick={() => setStyle((s) => ({ ...s, viewBackgroundColor: color }))}
                         aria-label={`Canvas ${color}`}
                       />
                     ))}
+                    <ColorPicker
+                      value={style.viewBackgroundColor}
+                      onChange={(color) => setStyle((s) => ({ ...s, viewBackgroundColor: color }))}
+                      label="Canvas background color"
+                    />
                   </div>
                 </div>
-                <div className="prop-group">
-                  <label className="toggle-row">
+                <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
+                  <label className="flex items-center gap-2 text-xs [&_input]:accent-accent">
                     <input type="checkbox" checked={Boolean(grid)} onChange={(e) => setGrid(e.target.checked ? 20 : null)} />
                     Show grid
                   </label>
-                  <label className="toggle-row">
+                  <label className="flex items-center gap-2 text-xs [&_input]:accent-accent">
                     <input type="checkbox" checked={Boolean(favorite)} onChange={async (e) => {
                       const next = e.target.checked
                       setFavorite(next)
@@ -2047,21 +2662,23 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                     Favorite scene
                   </label>
                 </div>
-                <div className="prop-group">
-                  <span className="prop-label">Scene</span>
-                  <div className="stat-grid">
+                <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
+                  <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Scene</span>
+                  <div className="grid grid-cols-2 gap-1.5 [&_div]:flex [&_div]:flex-col [&_div]:rounded-md [&_div]:bg-surface [&_div]:px-[9px] [&_div]:py-[7px] [&_strong]:text-sm [&_span]:text-[10px] [&_span]:text-muted dark:[&_div]:bg-elevated">
                     <div><strong>{elements.length}</strong><span>elements</span></div>
                     <div><strong>{selected.length}</strong><span>selected</span></div>
                     <div><strong>{slides.length}</strong><span>slides</span></div>
                     <div><strong>{Math.round(view.zoom * 100)}%</strong><span>zoom</span></div>
                   </div>
                 </div>
-                <div className="prop-group">
-                  <span className="prop-label">Export</span>
-                  <button className="ghost full" onClick={() => exportPng(elements, style.viewBackgroundColor)}><Icon name="download" /> Export PNG</button>
-                  <button className="ghost full" onClick={() => exportSvg(elements, style.viewBackgroundColor)}><Icon name="image" /> Export SVG</button>
-                  <button className="ghost full" onClick={() => exportPdf(slideGroups(elements), style.viewBackgroundColor)}><Icon name="play" /> Export slides as PDF</button>
-                  <button className="ghost full" onClick={() => exportJson(elements, style as unknown as Record<string, unknown>)}><Icon name="code" /> Save to file</button>
+                <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
+                  <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Export</span>
+                  <div className="flex flex-col gap-2">
+                    <button type="button" className="inline-flex h-9 w-full shrink-0 items-center justify-start gap-2 rounded-md px-3 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover" onClick={() => exportPng(elements, style.viewBackgroundColor)}><Icon name="download" size={16} /> Export PNG</button>
+                    <button type="button" className="inline-flex h-9 w-full shrink-0 items-center justify-start gap-2 rounded-md px-3 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover" onClick={() => exportSvg(elements, style.viewBackgroundColor)}><Icon name="image" size={16} /> Export SVG</button>
+                    <button type="button" className="inline-flex h-9 w-full shrink-0 items-center justify-start gap-2 rounded-md px-3 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover" onClick={() => exportPdf(slideGroups(elements), style.viewBackgroundColor)}><Icon name="play" size={16} /> Export slides as PDF</button>
+                    <button type="button" className="inline-flex h-9 w-full shrink-0 items-center justify-start gap-2 rounded-md px-3 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover" onClick={() => exportJson(elements, style as unknown as Record<string, unknown>)}><Icon name="code" size={16} /> Save to file</button>
+                  </div>
                 </div>
               </div>
             )}
@@ -2086,28 +2703,28 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           />
         )}
 
-        <div className="editor-footer">
-          <div className="footer-left">
+        <div className="pointer-events-none absolute inset-x-3 bottom-3 z-[19] flex items-center gap-3 [&>*]:pointer-events-auto">
+          <div className="flex items-center gap-0.5 rounded-[10px] border border-line bg-paper p-[3px] shadow-[0_8px_20px_-14px_rgba(20,20,40,0.3)]">
             <Tooltip label="Undo (Ctrl+Z)" side="top">
-              <button className="icon-button small" onClick={undo} disabled={!history.past.length} title="Undo (Ctrl+Z)">
-                <Icon name="undo" />
+              <button className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-line text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={undo} disabled={!history.past.length} title="Undo (Ctrl+Z)">
+                <Undo2 size={16} />
               </button>
             </Tooltip>
             <Tooltip label="Redo (Ctrl+Shift+Z)" side="top">
-              <button className="icon-button small" onClick={redo} disabled={!history.future.length} title="Redo (Ctrl+Shift+Z)">
-                <Icon name="redo" />
+              <button className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-line text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={redo} disabled={!history.future.length} title="Redo (Ctrl+Shift+Z)">
+                <Redo2 size={16} />
               </button>
             </Tooltip>
-            <div className="zoom-control">
+            <div className="relative flex items-center">
               <Tooltip label="Zoom out" side="top">
-                <button className="icon-button small" onClick={() => zoomTo(view.zoom / 1.2)} title="Zoom out"><Icon name="minus" /></button>
+                <button className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-line text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => zoomTo(view.zoom / 1.2)} title="Zoom out"><Minus size={16} /></button>
               </Tooltip>
-              <button className="zoom-value" onClick={() => setZoomMenu((v) => !v)}>{Math.round(view.zoom * 100)}%</button>
+              <button className="min-w-[42px] px-1 text-[11.5px] text-muted" onClick={() => setZoomMenu((v) => !v)}>{Math.round(view.zoom * 100)}%</button>
               <Tooltip label="Zoom in" side="top">
-                <button className="icon-button small" onClick={() => zoomTo(view.zoom * 1.2)} title="Zoom in"><Icon name="plus" /></button>
+                <button className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-line text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => zoomTo(view.zoom * 1.2)} title="Zoom in"><Plus size={16} /></button>
               </Tooltip>
               {zoomMenu && (
-                <div className="zoom-menu">
+                <div className="absolute bottom-[42px] left-[42px] flex min-w-[120px] flex-col rounded-[10px] border border-line bg-paper p-1 shadow-[0_12px_28px_-14px_rgba(0,0,0,0.3)] [&_button]:rounded-md [&_button]:px-[9px] [&_button]:py-1.5 [&_button]:text-left [&_button]:text-xs [&_button:hover]:bg-surface">
                   {[50, 100, 200, 400].map((value) => (
                     <button key={value} onClick={() => { zoomTo(value / 100); setZoomMenu(false) }}>{value}%</button>
                   ))}
@@ -2115,24 +2732,13 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                 </div>
               )}
             </div>
-          </div>
-          <div className="footer-center muted small">
-            {readOnly
-              ? 'View only · Scroll to pan · Ctrl+scroll to zoom'
-              : selected.length
-                ? 'Drag to move · Double-click to edit text · Delete to remove'
-                : tool === 'select'
-                  ? 'Drag a box to select · Scroll to pan · Ctrl+scroll to zoom'
-                  : `Draw with the ${tool} tool`}
-          </div>
-          <div className="footer-right">
             <Tooltip label="Toggle minimap (Alt+M)" side="top">
-              <button className="icon-button small" title="Toggle minimap (Alt+M)" onClick={() => setShowMinimap((value) => !value)}>
-                <Icon name="maximize" size={15} />
+              <button className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-line text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" title="Toggle minimap (Alt+M)" onClick={() => setShowMinimap((value) => !value)}>
+                <MapIcon size={16} />
               </button>
             </Tooltip>
             {showMinimap && (
-            <div className="minimap" title="Minimap" onClick={(e) => {
+            <div className="absolute bottom-[52px] left-3 z-[55] size-[132px_82px] cursor-pointer overflow-hidden rounded-md border border-line bg-paper shadow-[0_8px_24px_-12px_rgba(20,20,40,0.3)] dark:bg-elevated [&_svg]:block [&_svg]:size-full" title="Minimap" onClick={(e) => {
               const rect = e.currentTarget.getBoundingClientRect()
               const area = minimap.content
               const x = ((e.clientX - rect.left) / rect.width) * area.width + area.x
@@ -2144,22 +2750,29 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   const b = elementBounds(el)
                   return <rect key={el.id} x={b.x} y={b.y} width={b.width} height={b.height} fill={el.backgroundColor !== 'transparent' ? el.backgroundColor : el.strokeColor} opacity={0.5} rx={2} />
                 })}
-                <rect x={minimap.viewport.x} y={minimap.viewport.y} width={minimap.viewport.width} height={minimap.viewport.height} fill="none" stroke="#c2410c" strokeWidth={Math.max(1, minimap.content.width / 160)} />
+                <rect x={minimap.viewport.x} y={minimap.viewport.y} width={minimap.viewport.width} height={minimap.viewport.height} fill="none" stroke={tokenColor('--accent') || '#c2410c'} strokeWidth={Math.max(1, minimap.content.width / 160)} />
               </svg>
             </div>
             )}
-            <button className="icon-button small" title="Change theme" onClick={() => {
-              const next = theme === 'dark' ? 'light' : 'dark'
-              setTheme(next)
-              localStorage.setItem('excalidraw.theme', next)
-            }}>
+          </div>
+          <div className="mx-auto rounded-full border border-line bg-paper px-3.5 py-[5px] whitespace-nowrap shadow-[0_8px_20px_-16px_rgba(20,20,40,0.3)] text-muted text-xs">
+            {readOnly
+              ? 'View only · Scroll to pan · Ctrl+scroll to zoom'
+              : selected.length
+                ? 'Drag to move · Double-click to edit text · Delete to remove'
+                : tool === 'select'
+                  ? 'Drag a box to select · Scroll to pan · Ctrl+scroll to zoom'
+                  : `Draw with the ${tool} tool`}
+          </div>
+          <div className="flex items-center gap-0.5 rounded-[10px] border border-line bg-paper p-[3px] shadow-[0_8px_20px_-14px_rgba(20,20,40,0.3)]">
+            <button className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-line text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" title="Change theme" aria-label="Change theme" onClick={() => setTheme(themeRef.current === 'dark' ? 'light' : 'dark')}>
               <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
             </button>
           </div>
         </div>
       </div>
 
-      {toast && <div className="toast" role="status" aria-live="polite">{toast}</div>}
+      {toast && <div className="fixed bottom-[74px] left-1/2 z-[120] -translate-x-1/2 rounded-full border border-foreground/80 bg-foreground px-4 py-[9px] text-xs font-medium whitespace-nowrap text-paper shadow-[0_12px_26px_-12px_rgba(0,0,0,0.5)]" role="status" aria-live="polite">{toast}</div>}
 
       {panel === 'share' && (
         <ShareDialog
@@ -2170,90 +2783,151 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         />
       )}
       {panel === 'export' && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setPanel('none')}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-5 dark:bg-black/60" role="dialog" aria-modal="true" onClick={() => setPanel('none')}>
+          <div className="max-h-[calc(100vh-60px)] w-[min(560px,100%)] overflow-y-auto rounded-2xl border border-line bg-paper p-[22px] shadow-[0_30px_80px_-30px_rgba(10,10,20,0.5)] [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[17px] [&_h3]:my-3.5 [&_h3]:mb-[7px] [&_h3]:text-xs [&_h3]:text-muted" onClick={(e) => e.stopPropagation()}>
             <h2>Export</h2>
-            <div className="export-grid">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-[9px] [&_button]:flex [&_button]:flex-col [&_button]:gap-[3px] [&_button]:rounded-[11px] [&_button]:border [&_button]:border-line [&_button]:p-[13px] [&_button]:text-left hover:[&_button]:border-accent hover:[&_button]:bg-surface [&_button_strong]:text-[13px] [&_button_span]:text-[11px] [&_button_span]:text-muted">
               <button onClick={() => void exportPng(elements, style.viewBackgroundColor, 1)}><Icon name="image" /><strong>PNG (1x)</strong><span>Small image</span></button>
               <button onClick={() => void exportPng(elements, style.viewBackgroundColor, 2)}><Icon name="image" /><strong>PNG (2x)</strong><span>High resolution</span></button>
               <button onClick={() => void exportJpeg(elements, style.viewBackgroundColor, 2)}><Icon name="image" /><strong>JPEG</strong><span>Compressed photo</span></button>
               <button onClick={() => void exportWebp(elements, style.viewBackgroundColor, 2)}><Icon name="image" /><strong>WebP</strong><span>Small modern image</span></button>
               <button onClick={() => exportSvg(elements, style.viewBackgroundColor)}><Icon name="code" /><strong>SVG</strong><span>Vector, editable</span></button>
-              <button onClick={() => exportJson(elements, style as unknown as Record<string, unknown>)}><Icon name="download" /><strong>Save to file</strong><span>.excalidraw JSON</span></button>
+                                <button onClick={() => exportJson(elements, style as unknown as Record<string, unknown>)}><Icon name="download" /><strong>Save to file</strong><span>.inkflow file</span></button>
               <button onClick={() => void exportPdf(slideGroups(elements), style.viewBackgroundColor)}><Icon name="play" /><strong>PDF</strong><span>One page per frame</span></button>
               <button onClick={() => { void copyImageToClipboard(elements, style.viewBackgroundColor, 2).then(() => flash('PNG copied to clipboard.')).catch(() => flash('Clipboard copy failed.')) }}><Icon name="copy" /><strong>Copy image</strong><span>PNG to clipboard</span></button>
               <button onClick={() => { void navigator.clipboard?.writeText(JSON.stringify({ type: 'excalidraw', elements })); flash('Scene JSON copied.') }}><Icon name="copy" /><strong>Copy JSON</strong><span>To clipboard</span></button>
             </div>
-            <p className="muted small">PPTX export is not available in this build. Use PDF slides instead.</p>
-            <div className="modal-actions"><button className="ghost" onClick={() => setPanel('none')}>Close</button></div>
+            <p className="text-muted text-xs">PPTX export is not available in this build. Use PDF slides instead.</p>
+            <div className="mt-[18px] flex justify-end gap-2"><button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setPanel('none')}>Close</button></div>
           </div>
         </div>
       )}
       {panel === 'help' && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setPanel('none')}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-5 dark:bg-black/60" role="dialog" aria-modal="true" onClick={() => setPanel('none')}>
+          <div className="max-h-[calc(100vh-60px)] w-[min(560px,100%)] overflow-y-auto rounded-2xl border border-line bg-paper p-[22px] shadow-[0_30px_80px_-30px_rgba(10,10,20,0.5)] [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[17px] [&_h3]:my-3.5 [&_h3]:mb-[7px] [&_h3]:text-xs [&_h3]:text-muted" onClick={(e) => e.stopPropagation()}>
             <h2>Keyboard shortcuts</h2>
-            <div className="shortcut-grid">
+            <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5">
               {[
                 ['V', 'Selection'], ['H', 'Hand / pan'], ['R', 'Rectangle'], ['D', 'Diamond'],
                 ['O', 'Ellipse'], ['A', 'Arrow'], ['L', 'Line'], ['P', 'Free draw'],
                 ['T', 'Text'], ['E', 'Eraser'], ['F', 'Frame'], ['K', 'Laser'],
+                ['B', 'Bucket fill'], ['8', 'Web embed'], ['Shift+X', 'Draw to shape'],
                 ['Cmd/Ctrl + Z', 'Undo'], ['Cmd/Ctrl + Shift + Z', 'Redo'], ['Cmd/Ctrl + D', 'Duplicate'],
                 ['Cmd/Ctrl + C / X / V', 'Copy, cut, paste'], ['Cmd/Ctrl + A', 'Select all'], ['Delete', 'Delete selection'],
                 ['Cmd/Ctrl + + / - / 0', 'Zoom in, out, fit'], ['?', 'Keyboard shortcuts'], ['Space + drag', 'Pan'],
                 ['Ctrl + scroll', 'Zoom'], ['Shift + drag', 'Straight line / keep aspect'], ['Arrow keys', 'Nudge selection'],
               ].map(([key, action]) => (
-                <div key={key} className="shortcut-row"><kbd>{key}</kbd><span>{action}</span></div>
+                <div key={key} className="flex items-center gap-2 text-xs [&_kbd]:min-w-11 [&_kbd]:rounded-[5px] [&_kbd]:border [&_kbd]:border-line [&_kbd]:bg-surface [&_kbd]:px-1.5 [&_kbd]:py-px [&_kbd]:text-center [&_kbd]:text-[10.5px]"><kbd>{key}</kbd><span>{action}</span></div>
               ))}
             </div>
-            <div className="modal-actions"><button className="ghost" onClick={() => setPanel('none')}>Close</button></div>
+            <div className="mt-[18px] flex justify-end gap-2"><button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setPanel('none')}>Close</button></div>
           </div>
+        </div>
+      )}
+
+      {savePrompt && (
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-5 dark:bg-black/60" role="dialog" aria-modal="true" aria-label="Save to shapes library" onClick={() => setSavePrompt(null)}>
+          <form
+            className="max-h-[calc(100vh-60px)] w-[min(560px,100%)] overflow-y-auto rounded-2xl border border-line bg-paper p-[22px] shadow-[0_30px_80px_-30px_rgba(10,10,20,0.5)] [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[17px] [&_h3]:my-3.5 [&_h3]:mb-[7px] [&_h3]:text-xs [&_h3]:text-muted max-w-[420px] [&_input]:my-1 [&_input]:mb-4"
+            onClick={(event) => event.stopPropagation()}
+            onSubmit={(event) => {
+              event.preventDefault()
+              void confirmSave()
+            }}
+          >
+            <h2>Save to shapes library</h2>
+            <p className="text-muted text-xs">
+              The selected shapes become a shape pack. Add it to any scene from the shapes library.
+            </p>
+            <Input
+              autoFocus
+              value={savePrompt.name}
+              onChange={(event) => setSavePrompt({ name: event.target.value })}
+              maxLength={60}
+              aria-label="Shape pack name"
+              placeholder="Shape pack name"
+            />
+            <div className="mt-[18px] flex justify-end gap-2">
+              <button type="button" className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setSavePrompt(null)}>Cancel</button>
+              <button type="submit" className="inline-flex h-9 shrink-0 items-center justify-center gap-[7px] rounded-md bg-accent px-3.5 text-[13px] font-medium whitespace-nowrap text-white shadow-sm transition-colors hover:bg-accent-strong disabled:pointer-events-none disabled:opacity-50">
+                Save {selected.length} shape{selected.length === 1 ? '' : 's'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {embedDraft && (
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-5 dark:bg-black/60" role="dialog" aria-modal="true" aria-label="Embed a web page" onClick={() => setEmbedDraft(null)}>
+          <form
+            className="max-h-[calc(100vh-60px)] w-[min(560px,100%)] overflow-y-auto rounded-2xl border border-line bg-paper p-[22px] shadow-[0_30px_80px_-30px_rgba(10,10,20,0.5)] [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[17px] [&_h3]:my-3.5 [&_h3]:mb-[7px] [&_h3]:text-xs [&_h3]:text-muted max-w-[460px] [&_input]:my-2.5 [&_input]:mb-4"
+            onClick={(event) => event.stopPropagation()}
+            onSubmit={(event) => {
+              event.preventDefault()
+              insertEmbed()
+            }}
+          >
+            <h2>Web embed</h2>
+            <p className="text-muted text-xs">Paste a link. The page shows inside the canvas. Some sites block embedding.</p>
+            <Input
+              autoFocus
+              value={embedDraft.url}
+              onChange={(event) => setEmbedDraft({ ...embedDraft, url: event.target.value })}
+              placeholder="https://example.com"
+              aria-label="Embed URL"
+            />
+            <div className="mt-[18px] flex justify-end gap-2">
+              <button type="button" className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setEmbedDraft(null)}>Cancel</button>
+              <button type="submit" className="inline-flex h-9 shrink-0 items-center justify-center gap-[7px] rounded-md bg-accent px-3.5 text-[13px] font-medium whitespace-nowrap text-white shadow-sm transition-colors hover:bg-accent-strong disabled:pointer-events-none disabled:opacity-50">Insert</button>
+            </div>
+          </form>
         </div>
       )}
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={commands} />
 
       {docsOpen && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setDocsOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-5 dark:bg-black/60" role="dialog" aria-modal="true" onClick={() => setDocsOpen(false)}>
+          <div className="max-h-[calc(100vh-60px)] w-[min(560px,100%)] overflow-y-auto rounded-2xl border border-line bg-paper p-[22px] shadow-[0_30px_80px_-30px_rgba(10,10,20,0.5)] [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[17px] [&_h3]:my-3.5 [&_h3]:mb-[7px] [&_h3]:text-xs [&_h3]:text-muted" onClick={(e) => e.stopPropagation()}>
             <h2>Documentation</h2>
-            <p className="muted small">Keyboard shortcuts and command reference.</p>
-            <div className="shortcut-grid">
+            <p className="text-muted text-xs">Keyboard shortcuts and command reference.</p>
+            <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5">
               {[
                 ['Cmd/Ctrl + K', 'Command palette'],
                 ['?', 'This documentation'],
                 ['V', 'Selection'], ['H', 'Hand / pan'], ['R', 'Rectangle'], ['D', 'Diamond'],
                 ['O', 'Ellipse'], ['A', 'Arrow'], ['L', 'Line'], ['P', 'Free draw'],
                 ['T', 'Text'], ['E', 'Eraser'], ['F', 'Frame'], ['K', 'Laser'],
+                ['B', 'Bucket fill'], ['8', 'Web embed'], ['Shift+X', 'Draw to shape'],
                 ['Cmd/Ctrl + Z', 'Undo'], ['Cmd/Ctrl + Shift + Z', 'Redo'], ['Cmd/Ctrl + D', 'Duplicate'],
                 ['Cmd/Ctrl + C / X / V', 'Copy, cut, paste'], ['Cmd/Ctrl + A', 'Select all'], ['Delete', 'Delete selection'],
                 ['Cmd/Ctrl + + / - / 0', 'Zoom in, out, fit'], ['Space + drag', 'Pan'],
                 ['Ctrl + scroll', 'Zoom'], ['Shift + drag', 'Straight line / keep aspect'], ['Arrow keys', 'Nudge selection'],
               ].map(([key, action]) => (
-                <div key={key} className="shortcut-row"><kbd>{key}</kbd><span>{action}</span></div>
+                <div key={key} className="flex items-center gap-2 text-xs [&_kbd]:min-w-11 [&_kbd]:rounded-[5px] [&_kbd]:border [&_kbd]:border-line [&_kbd]:bg-surface [&_kbd]:px-1.5 [&_kbd]:py-px [&_kbd]:text-center [&_kbd]:text-[10.5px]"><kbd>{key}</kbd><span>{action}</span></div>
               ))}
             </div>
-            <div className="modal-actions"><button className="ghost" onClick={() => setDocsOpen(false)}>Close</button></div>
+            <div className="mt-[18px] flex justify-end gap-2"><button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setDocsOpen(false)}>Close</button></div>
           </div>
         </div>
       )}
 
       {presenting && (
-        <div className="present-overlay">
-          <div className="present-stage">
-            <div className="present-slide" dangerouslySetInnerHTML={{
+        <div className="fixed inset-0 z-[300] flex flex-col bg-surface">
+          <div className="grid min-h-0 flex-1 place-items-center p-7">
+            <div className="flex max-h-full max-w-full overflow-hidden rounded-md bg-paper [&_svg]:max-h-[calc(100vh-130px)] [&_svg]:max-w-full [&_svg]:h-auto [&_svg]:w-auto" dangerouslySetInnerHTML={{
               __html: renderSceneSvg(presenting.slides[presenting.index] ?? [], {
-                background: theme === 'dark' ? '#1c1917' : '#ffffff',
+                background: canvasBackground(),
                 pad: 60,
               }).svg,
             }} />
           </div>
-          <div className="present-controls">
-            <button className="icon-button" onClick={() => setPresenting((p) => (p ? { ...p, index: Math.max(0, p.index - 1) } : p))} disabled={presenting.index === 0}><Icon name="arrowLeft" /></button>
+          <div className="flex items-center justify-center gap-3 p-3.5 text-xs text-[#ddd] [&_button]:border [&_button]:border-line [&_button]:text-white">
+            <button className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-line bg-card text-foreground shadow-sm transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setPresenting((p) => (p ? { ...p, index: Math.max(0, p.index - 1) } : p))} disabled={presenting.index === 0}><Icon name="arrowLeft" /></button>
             <span>{presenting.index + 1} / {presenting.slides.length}</span>
-            <button className="icon-button" onClick={() => setPresenting((p) => (p ? { ...p, index: Math.min(p.slides.length - 1, p.index + 1) } : p))} disabled={presenting.index >= presenting.slides.length - 1}><Icon name="arrowRight" /></button>
-            <button className="ghost" onClick={() => void exportPdf(presenting.slides, theme === 'dark' ? '#1c1917' : '#ffffff')}>Export PDF</button>
-            <button className="ghost" onClick={() => setPresenting(null)}><Icon name="x" /> Exit</button>
+            <button className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-line bg-card text-foreground shadow-sm transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setPresenting((p) => (p ? { ...p, index: Math.min(p.slides.length - 1, p.index + 1) } : p))} disabled={presenting.index >= presenting.slides.length - 1}><Icon name="arrowRight" /></button>
+            <button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => void exportPdf(presenting.slides, canvasBackground())}>Export PDF</button>
+            <button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setPresenting(null)}><Icon name="x" /> Exit</button>
           </div>
         </div>
       )}

@@ -16,6 +16,8 @@ import type {
 import { createStorage } from './storage'
 import type { StorageProvider } from './storage/types'
 import type { IndexData } from './storage/types'
+import { readStorageBackup, type BackupPayload } from './lib/backup'
+import { getPreferences, setPreferences, replacePreferences, parseStoredPrefs, legacyToPreferences, PREFS_KEY } from './lib/preferences'
 
 let storagePromise: Promise<StorageProvider> | null = null
 function storage(): Promise<StorageProvider> {
@@ -36,11 +38,10 @@ async function saveIdx(i: IndexData) {
   await s.saveIndex(i)
 }
 
-let workspaceId: string | null = localStorage.getItem('excalidraw.workspace')
+let workspaceId: string | null = getPreferences().workspaceId
 export function setWorkspace(id: string | null) {
   workspaceId = id
-  if (id) localStorage.setItem('excalidraw.workspace', id)
-  else localStorage.removeItem('excalidraw.workspace')
+  setPreferences({ workspaceId: id })
 }
 export function getWorkspace() {
   return workspaceId
@@ -275,6 +276,48 @@ export const api = {
   shareLinks: async (_sceneId?: string) => ({ links: [] as ShareLink[] }),
   share: async (_sceneId?: string, permission?: 'view' | 'edit') => ({ link: { id: newId(), sceneId: _sceneId ?? '', permission: permission ?? 'view', createdAt: Date.now() } }),
   unshare: async (_sceneId?: string, _linkId?: string) => ({ ok: true }),
+  libraries: async () => {
+    const s = await storage()
+    return { libraries: await s.loadLibrary() }
+  },
+  /** Full copy of local data: settings, scenes, comments, shape packs. */
+  exportBackup: async (): Promise<BackupPayload> => {
+    const s = await storage()
+    return readStorageBackup(s, await idx())
+  },
+  /** Replace all local data with a backup. */
+  restoreBackup: async (payload: BackupPayload) => {
+    const s = await storage()
+    const current = await idx()
+    for (const meta of current.scenes) {
+      for (const comment of await s.loadComments(meta.id)) await s.deleteComment(comment.id)
+      await s.deleteScene(meta.id)
+    }
+    for (const item of await s.loadLibrary()) await s.deleteLibrary(item.id)
+    for (const scene of payload.scenes) {
+      const meta = payload.index.scenes.find((m) => m.id === scene.id)
+      if (meta) await s.saveScene({ ...meta, content: scene.content })
+    }
+    for (const item of payload.index.libraries) await s.saveLibrary(item)
+    for (const comment of payload.comments) await s.saveComment(comment)
+    await s.saveIndex(payload.index)
+    // One typed store. Both shapes accepted: a backup made now carries the
+    // full Preferences object; an old backup carries raw localStorage rows.
+    const stored = payload.prefs?.[PREFS_KEY]
+    if (typeof stored === 'string') replacePreferences(parseStoredPrefs(stored))
+    else if (stored && typeof stored === 'object') replacePreferences(stored)
+    else if (payload.prefs) {
+      // Legacy backup: fold raw keys through the same one-time migration
+      // input shape, then replace. No key is written directly any more.
+      const legacy: Record<string, string> = {}
+      for (const [key, value] of Object.entries(payload.prefs)) {
+        if (value !== undefined && value !== null) legacy[key] = String(value)
+      }
+      replacePreferences(legacyToPreferences(legacy))
+    }
+    cachedIndex = payload.index
+    return { ok: true, scenes: payload.scenes.length }
+  },
   saveLibrary: async (body: any) => {
     const s = await storage()
     const item: LibraryItem = { id: newId(), name: body.name, elements: body.elements, createdAt: Date.now() }
