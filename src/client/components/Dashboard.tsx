@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import type { SceneMeta, Session, WorkspaceData } from '../../shared/types'
 import { api, setWorkspace } from '../api'
 import { Icon } from './Icon'
+import { Select, type SelectOption } from './Select'
 
 type View =
   | { kind: 'all' }
@@ -166,22 +167,21 @@ export function Dashboard({
           <span className="brand-name">Inkflow</span>
         </div>
 
-        <label className="workspace-select">
+        <div className="workspace-select">
           <span className="muted tiny">Workspace</span>
-          <select
+          <Select
+            ariaLabel="Workspace"
             value={data.workspace.id}
-            onChange={(e) => {
-              setWorkspace(e.target.value === data.workspace.id ? null : e.target.value)
-              onWorkspaceChange(e.target.value)
+            onChange={(next) => {
+              setWorkspace(next === data.workspace.id ? null : next)
+              onWorkspaceChange(next)
             }}
-          >
-            {data.workspaces.map((workspace) => (
-              <option key={workspace.id} value={workspace.id}>
-                {workspace.name}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={data.workspaces.map((workspace) => ({
+              value: workspace.id,
+              label: workspace.name,
+            }))}
+          />
+        </div>
 
         <nav className="side-nav">
           <button className={view.kind === 'all' ? 'active' : ''} onClick={() => setView({ kind: 'all' })}>
@@ -284,6 +284,18 @@ export function Dashboard({
                 <p className="muted small">{scenes.length} scene{scenes.length === 1 ? '' : 's'} · saved to the cloud</p>
               </div>
               <div className="dash-actions">
+                <button
+                  className="icon-button"
+                  title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+                  onClick={() => {
+                    const next = isDark ? 'light' : 'dark'
+                    localStorage.setItem('excalidraw.theme', next)
+                    document.documentElement.classList.toggle('theme-dark', next === 'dark')
+                    setIsDark(next === 'dark')
+                  }}
+                >
+                  <Icon name={isDark ? 'sun' : 'moon'} />
+                </button>
                 <label className="search-box">
                   <Icon name="search" size={16} />
                   <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search scenes" />
@@ -449,11 +461,16 @@ export function Dashboard({
                     }, 'Invite created. Copy the link and send it.')
                   }}>
                     <input type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="name@company.com" required />
-                    <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value)}>
-                      <option value="member">Can edit</option>
-                      <option value="viewer">View only</option>
-                      <option value="admin">Admin</option>
-                    </select>
+                    <Select
+                      ariaLabel="Invite role"
+                      value={inviteRole}
+                      onChange={setInviteRole}
+                      options={[
+                        { value: 'member', label: 'Can edit' },
+                        { value: 'viewer', label: 'View only' },
+                        { value: 'admin', label: 'Admin' },
+                      ]}
+                    />
                     <button className="primary" disabled={busy}>Invite</button>
                   </form>
                 ) : (
@@ -513,19 +530,29 @@ export function Dashboard({
                 </label>
                 <label>
                   <span>Theme</span>
-                  <select value={settings.theme} onChange={(e) => setSettings((s) => ({ ...s, theme: e.target.value as 'light' | 'dark' }))}>
-                    <option value="light">Light</option>
-                    <option value="dark">Dark</option>
-                  </select>
+                  <Select
+                    ariaLabel="Theme"
+                    value={settings.theme}
+                    onChange={(v) => setSettings((s) => ({ ...s, theme: v as 'light' | 'dark' }))}
+                    options={[
+                      { value: 'light', label: 'Light' },
+                      { value: 'dark', label: 'Dark' },
+                    ]}
+                  />
                 </label>
                 <label>
                   <span>Default grid</span>
-                  <select value={settings.grid ?? ''} onChange={(e) => setSettings((s) => ({ ...s, grid: e.target.value ? Number(e.target.value) : null }))}>
-                    <option value="">No grid</option>
-                    <option value="10">10 px</option>
-                    <option value="20">20 px</option>
-                    <option value="40">40 px</option>
-                  </select>
+                  <Select
+                    ariaLabel="Default grid"
+                    value={String(settings.grid ?? '')}
+                    onChange={(v) => setSettings((s) => ({ ...s, grid: v ? Number(v) : null }))}
+                    options={[
+                      { value: '', label: 'No grid' },
+                      { value: '10', label: '10 px' },
+                      { value: '20', label: '20 px' },
+                      { value: '40', label: '40 px' },
+                    ]}
+                  />
                 </label>
               </div>
             </div>

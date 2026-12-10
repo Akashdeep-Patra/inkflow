@@ -1293,6 +1293,19 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               <Icon name="lock" /> View only
             </span>
           )}
+          <button
+            className="icon-button"
+            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            aria-label="Toggle dark mode"
+            onClick={() => {
+              const next = theme === 'dark' ? 'light' : 'dark'
+              setTheme(next)
+              localStorage.setItem('excalidraw.theme', next)
+              document.documentElement.classList.toggle('theme-dark', next === 'dark')
+            }}
+          >
+            <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
+          </button>
           {!token && (
             <button className="icon-button" title="Menu" onClick={() => setMenuOpen((v) => !v)} aria-label="Menu">
               <Icon name="menu" />
