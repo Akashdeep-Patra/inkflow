@@ -1011,11 +1011,11 @@ a.large {
   background: #0c0a09;
 }
 .editor-top {
-  height: 52px;
+  height: 54px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 10px;
+  gap: 6px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--line);
   background: var(--paper);
   position: relative;
@@ -1024,11 +1024,26 @@ a.large {
 .editor-top .back {
   color: var(--muted);
 }
+.editor-top .ghost,
+.editor-top .primary,
+.editor-top .icon-button {
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.editor-top .primary {
+  padding: 0 14px;
+}
 .scene-title-wrap {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: center;
   min-width: 0;
-  gap: 1px;
+  gap: 8px;
+  flex: 1;
+  max-width: 40vw;
 }
 .scene-title {
   font-size: 14px;
