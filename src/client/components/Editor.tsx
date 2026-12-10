@@ -2023,9 +2023,6 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   <button className="ghost full" onClick={() => exportPdf(slideGroups(elements), style.viewBackgroundColor)}><Icon name="play" /> Export slides as PDF</button>
                   <button className="ghost full" onClick={() => exportJson(elements, style as unknown as Record<string, unknown>)}><Icon name="code" /> Save to file</button>
                 </div>
-                <p className="muted small">
-                  Tip: add frames to build presentation slides. Use Alt+M to toggle the minimap.
-                </p>
               </div>
             )}
           </aside>
