@@ -17,6 +17,22 @@
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
 }
+html.theme-dark,
+body.theme-dark {
+  --ink: #e9e9ed;
+  --muted: #9a9aa5;
+  --line: #2c2c31;
+  --paper: #1e1e22;
+  --surface: #121216;
+  --sidebar: #18181d;
+  --accent-soft: #1a3a36;
+  background: var(--surface);
+  color: var(--ink);
+}
+html.theme-dark body {
+  background: var(--surface);
+}
+
 * {
   box-sizing: border-box;
 }

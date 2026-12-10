@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useEffect } from 'react'
 import type { SceneMeta, Session, WorkspaceData } from '../../shared/types'
 import { api, setWorkspace } from '../api'
 import { Icon } from './Icon'
@@ -44,6 +45,12 @@ export function Dashboard({
     grid: data.settings.gridSize,
   })
   const [settingsLoaded, setSettingsLoaded] = useState(false)
+  const [isDark, setIsDark] = useState(
+    typeof document !== 'undefined' && document.documentElement.classList.contains('theme-dark'),
+  )
+  useEffect(() => {
+    setIsDark(document.documentElement.classList.contains('theme-dark'))
+  }, [])
 
   const flash = (message: string) => {
     setNotice(message)
@@ -237,6 +244,18 @@ export function Dashboard({
           </button>
           <button className={view.kind === 'settings' ? 'active' : ''} onClick={openSettings}>
             <Icon name="settings" /> Settings
+          </button>
+          <button
+            className="icon-button"
+            title="Toggle dark mode"
+            onClick={() => {
+              const next = isDark ? 'light' : 'dark'
+              localStorage.setItem('excalidraw.theme', next)
+              document.documentElement.classList.toggle('theme-dark', next === 'dark')
+              setIsDark(next === 'dark')
+            }}
+          >
+            <Icon name={isDark ? 'sun' : 'moon'} />
           </button>
         </div>
 

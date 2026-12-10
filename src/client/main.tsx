@@ -99,8 +99,19 @@ function Landing({ session }: { session: Session | null }) {
   )
 }
 
+function applyThemeClass() {
+  const theme = (localStorage.getItem('excalidraw.theme') as 'light' | 'dark') || 'light'
+  document.documentElement.classList.toggle('theme-dark', theme === 'dark')
+}
+
 function App() {
   const { path, navigate } = usePath()
+  useEffect(() => {
+    applyThemeClass()
+    const onStorage = () => applyThemeClass()
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
   const [session, setSession] = useState<Session | null>(null)
   const [sessionLoaded, setSessionLoaded] = useState(false)
   const [data, setData] = useState<WorkspaceData | null>(null)

@@ -142,6 +142,9 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const [theme, setTheme] = useState<Theme>(
     (localStorage.getItem('excalidraw.theme') as Theme) || 'light',
   )
+  useEffect(() => {
+    document.documentElement.classList.toggle('theme-dark', theme === 'dark')
+  }, [theme])
   const [grid, setGrid] = useState<number | null>(null)
   const [title, setTitle] = useState('Untitled')
   const [status, setStatus] = useState<'saved' | 'saving' | 'error' | 'loading'>('loading')
@@ -1348,6 +1351,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                 const next = theme === 'dark' ? 'light' : 'dark'
                 setTheme(next)
                 localStorage.setItem('excalidraw.theme', next)
+                document.documentElement.classList.toggle('theme-dark', next === 'dark')
                 setMenuOpen(false)
               }}
             >
