@@ -1,4 +1,4 @@
-# Sketchmint
+# Inkflow
 
 A hand-drawn collaborative whiteboard with cloud scenes, collections, sharing,
 comments, presentations, libraries, AI diagram tools and a REST API.
