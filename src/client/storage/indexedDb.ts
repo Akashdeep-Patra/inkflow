@@ -1,5 +1,6 @@
 import type { StorageProvider, IndexData } from './types'
-import type { Collection, Comment, LibraryItem, Scene, SceneContent, SceneMeta, Workspace, WorkspaceSettings } from '../../shared/types'
+import type { Comment, LibraryItem, Scene, SceneContent } from '../../shared/types'
+import { DEFAULT_SETTINGS, DEFAULT_WORKSPACE, normalizeIndex } from './normalize'
 
 const DB_NAME = 'inkflow'
 const DB_VERSION = 1
@@ -30,10 +31,7 @@ function tx<T>(db: IDBDatabase, store: string, mode: IDBTransactionMode, fn: (s:
   })
 }
 
-const defaultWorkspace: Workspace = { id: 'local', name: 'My workspace', ownerSub: 'local', role: 'owner' }
-const defaultSettings: WorkspaceSettings = { theme: 'light', gridSize: null }
-/** Single default-settings source. New stores import this; nothing else defines defaults. */
-export const DEFAULT_SETTINGS: WorkspaceSettings = defaultSettings
+export { DEFAULT_SETTINGS }
 
 export class IndexedDbStorage implements StorageProvider {
   kind = 'indexeddb' as const
@@ -41,24 +39,21 @@ export class IndexedDbStorage implements StorageProvider {
 
   async init() {
     this.db = await openDb()
-    const idx = await tx<IndexData | undefined>(this.db, 'index', 'readonly', (s) => s.get('main'))
-    if (!idx) {
-      const initial: IndexData = {
-        workspace: defaultWorkspace,
-        workspaces: [defaultWorkspace],
-        collections: [],
-        scenes: [],
-        libraries: [],
-        settings: defaultSettings,
-        lastSceneId: null,
-      }
-      await tx(this.db, 'index', 'readwrite', (s) => s.put(initial, 'main'))
-    }
+    await this.loadIndex()
   }
 
+  /**
+   * Reads the index in one shape. Old or partly broken data is repaired and
+   * written back, so a bad local database can never break the app.
+   */
   async loadIndex(): Promise<IndexData> {
-    const idx = await tx<IndexData>(this.db, 'index', 'readonly', (s) => s.get('main'))
-    return idx
+    const raw = await tx<unknown>(this.db, 'index', 'readonly', (s) => s.get('main'))
+    const index = normalizeIndex(raw)
+    // A missing or incomplete record is repaired once and stored again.
+    if (JSON.stringify(raw) !== JSON.stringify(index)) {
+      await tx(this.db, 'index', 'readwrite', (s) => s.put(index, 'main'))
+    }
+    return index
   }
 
   async saveIndex(index: IndexData): Promise<void> {

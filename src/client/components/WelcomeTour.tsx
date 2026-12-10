@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogClose } from './ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
 import { Button } from './ui/button'
-import { Icon } from './Icon'
 import { useBooleanPreference } from '../lib/hooks'
 
 const STEPS = [
@@ -60,11 +59,6 @@ export function WelcomeTour({ onFinish }: { onFinish?: () => void } = {}) {
               )}
             </div>
           </div>
-          <DialogClose asChild>
-            <Button variant="ghost" size="icon-lg" className="absolute top-2.5 right-2.5" aria-label="Close">
-              <Icon name="x" />
-            </Button>
-          </DialogClose>
       </DialogContent>
     </Dialog>
   )

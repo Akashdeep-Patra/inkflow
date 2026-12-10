@@ -17,6 +17,7 @@ import { createStorage } from './storage'
 import type { StorageProvider } from './storage/types'
 import type { IndexData } from './storage/types'
 import { readStorageBackup, type BackupPayload } from './lib/backup'
+import { normalizeIndex } from './storage/normalize'
 import { getPreferences, setPreferences, replacePreferences, parseStoredPrefs, legacyToPreferences, PREFS_KEY } from './lib/preferences'
 
 let storagePromise: Promise<StorageProvider> | null = null
@@ -298,9 +299,12 @@ export const api = {
       const meta = payload.index.scenes.find((m) => m.id === scene.id)
       if (meta) await s.saveScene({ ...meta, content: scene.content })
     }
-    for (const item of payload.index.libraries) await s.saveLibrary(item)
+    // A backup from an older version can miss fields. Repair it on the way in
+    // so the restored data always loads.
+    const restored = normalizeIndex({ ...payload.index, scenes: payload.index?.scenes ?? payload.scenes.map(({ content: _content, ...meta }) => meta) })
+    for (const item of restored.libraries) await s.saveLibrary(item)
     for (const comment of payload.comments) await s.saveComment(comment)
-    await s.saveIndex(payload.index)
+    await s.saveIndex(restored)
     // One typed store. Both shapes accepted: a backup made now carries the
     // full Preferences object; an old backup carries raw localStorage rows.
     const stored = payload.prefs?.[PREFS_KEY]
@@ -315,7 +319,7 @@ export const api = {
       }
       replacePreferences(legacyToPreferences(legacy))
     }
-    cachedIndex = payload.index
+    cachedIndex = restored
     return { ok: true, scenes: payload.scenes.length }
   },
   saveLibrary: async (body: any) => {
