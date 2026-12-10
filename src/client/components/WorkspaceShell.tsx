@@ -11,12 +11,14 @@ import { DesktopOnly } from './DesktopOnly'
  */
 export function WorkspaceGate({
   children,
+  skeleton,
 }: {
   children: (props: {
     session: Session
     data: WorkspaceData
     refresh: () => Promise<void>
   }) => ReactNode
+  skeleton?: ReactNode
 }) {
   const [session] = useState<Session | null>({ user: { sub: 'local', name: 'Local' }, mode: 'local', database: true })
   const [data, setData] = useState<WorkspaceData | null>(null)
@@ -45,7 +47,7 @@ export function WorkspaceGate({
     window.innerWidth >= 1024 &&
     !/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
 
-  if (!mounted) return <DashboardSkeleton />
+  if (!mounted) return skeleton ?? <DashboardSkeleton />
 
   if (!isDesktop) {
     return <DesktopOnly />
@@ -62,7 +64,7 @@ export function WorkspaceGate({
         </div>
       )
     }
-    return <DashboardSkeleton />
+    return skeleton ?? <DashboardSkeleton />
   }
 
   if (!session?.user || !session.database) return null

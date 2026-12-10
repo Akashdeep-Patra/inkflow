@@ -2,7 +2,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { lazy, Suspense } from 'react'
 import type { DashboardView } from '../routes-types'
 import { WorkspaceGate } from './WorkspaceShell'
-import { DashboardSkeleton } from './Skeleton'
+import { ViewSkeleton } from './Skeleton'
 
 const Dashboard = lazy(() =>
   import('./Dashboard').then((m) => ({ default: m.Dashboard })),
@@ -38,9 +38,9 @@ export function DashboardScreen({ view }: { view: DashboardView }) {
   }
 
   return (
-    <WorkspaceGate>
+    <WorkspaceGate skeleton={<ViewSkeleton kind={view.kind} />}>
       {({ session, data, refresh }) => (
-        <Suspense fallback={<DashboardSkeleton />}>
+        <Suspense fallback={<ViewSkeleton kind={view.kind} />}>
           <Dashboard
             session={session}
             data={data}

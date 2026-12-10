@@ -71,6 +71,11 @@ export function Dashboard({
   useEffect(() => {
     setSettings({ name: data.workspace.name, grid: data.settings.gridSize })
   }, [data.workspace.id, data.workspace.name, data.settings.gridSize])
+  // The draft is ready as soon as the workspace data arrives. Guarding the
+  // settings view on a click-only flag left direct loads of /settings blank.
+  useEffect(() => {
+    if (view.kind === 'settings') setSettingsLoaded(true)
+  }, [view.kind])
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [guidedTourSeen, setGuidedTourSeen] = useBooleanPreference('guidedTourSeen', false)
   const [welcomeTourSeen, setWelcomeTourSeen] = useBooleanPreference('welcomeTourSeen', false)
