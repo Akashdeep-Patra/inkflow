@@ -2844,3 +2844,35 @@ html.theme-dark .skeleton {
   display: inline-flex;
   align-items: center;
 }
+
+
+/* Banner (shadcn-style dismissible) */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+.banner-content {
+  flex: 1;
+  font-size: 13px;
+  color: var(--ink);
+}
+.banner-content p { margin: 0 0 6px; }
+.banner-warning { border-color: var(--accent-soft); background: var(--warning-soft); }
+.banner-info { border-color: var(--info-soft); background: var(--info-soft); }
+.banner-dismiss {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 6px;
+  display: inline-grid;
+  place-items: center;
+}
+.banner-dismiss:hover { background: var(--hover); color: var(--ink); }

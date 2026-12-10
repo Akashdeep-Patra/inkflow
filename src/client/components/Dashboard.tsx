@@ -14,6 +14,7 @@ import { Input } from './Input'
 import { IconButton } from './IconButton'
 import { Tooltip } from './Tooltip'
 import { Card } from './Card'
+import { Banner } from './Banner'
 
 type View =
   | { kind: 'all' }
@@ -66,6 +67,7 @@ export function Dashboard({
   const [showTour, setShowTour] = useState(() => !localStorage.getItem('inkflow.guidedTourSeen') && !!localStorage.getItem('inkflow.tourSeen'))
   const [docsOpen, setDocsOpen] = useState(false)
   const [hasFolder, setHasFolder] = useState<boolean | null>(null)
+  const [bannerDismissed, setBannerDismissed] = useState(() => localStorage.getItem('inkflow.storageBannerDismissed') === '1')
   const [isDark, setIsDark] = useState(
     typeof document !== 'undefined' && document.documentElement.classList.contains('theme-dark'),
   )
@@ -457,9 +459,15 @@ export function Dashboard({
               </div>
             ) : (
               <>
-                {hasFolder === false && (
-                  <div className="panel" style={{ marginBottom: 12 }}>
-                    <p className="muted small">Your data is currently stored in the browser. Choose a folder on disk to keep it in an <code>inkflow</code> folder.</p>
+                {hasFolder === false && !bannerDismissed && (
+                  <Banner
+                    variant="warning"
+                    onDismiss={() => {
+                      localStorage.setItem('inkflow.storageBannerDismissed', '1')
+                      setBannerDismissed(true)
+                    }}
+                  >
+                    <p>Your data is currently stored in the browser. Choose a folder on disk to keep it in an <code>inkflow</code> folder.</p>
                     <button className="ghost" onClick={async () => {
                       try {
                         const handle = await (window as any).showDirectoryPicker()
@@ -470,7 +478,7 @@ export function Dashboard({
                         if ((e as Error)?.name !== 'AbortError') flash('Could not set folder.')
                       }
                     }}>Choose storage folder</button>
-                  </div>
+                  </Banner>
                 )}
                 <div className="scene-grid">
                 {scenes.map((scene) => (
