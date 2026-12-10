@@ -66,6 +66,12 @@ export const api = {
   session: async (): Promise<Session> => ({ user: { sub: 'local', name: 'Local' }, mode: 'local', database: true }),
   workspace: async (): Promise<WorkspaceData> => {
     const i = await idx()
+    const activeId = getWorkspace()
+    const active = (activeId ? i.workspaces.find((w) => w.id === activeId) : null) ?? i.workspaces[0] ?? i.workspace
+    if (i.workspace.id !== active.id) {
+      // keep the stored default in sync with the active selection
+      i.workspace = { ...active }
+    }
     const scenes = await Promise.all(
       i.scenes.map(async (m) => {
         const content = (await (await storage()).loadScene(m.id)) ?? { elements: [], appState: {} }
@@ -73,12 +79,16 @@ export const api = {
       }),
     )
     const libraries = await (await storage()).loadLibrary()
+    const collections = i.collections.map((c) => ({
+      ...c,
+      sceneCount: i.scenes.filter((s) => s.collectionId === c.id).length,
+    }))
     return {
-      workspace: i.workspace,
+      workspace: active,
       workspaces: i.workspaces,
       members: [{ sub: 'local', name: 'Local', email: null, role: 'owner', createdAt: Date.now() }],
       invites: [],
-      collections: i.collections,
+      collections,
       scenes: scenes.map(({ content, ...m }) => m as SceneMeta),
       libraries,
       settings: i.settings,
@@ -86,11 +96,23 @@ export const api = {
   },
   updateWorkspace: async (patch: any) => {
     const i = await idx()
-    if (patch.name) i.workspace.name = patch.name
+    const activeId = getWorkspace() ?? i.workspace.id
+    const w = i.workspaces.find((x) => x.id === activeId) ?? i.workspace
+    if (patch.name) {
+      w.name = patch.name
+      if (i.workspace.id === w.id) i.workspace.name = patch.name
+    }
     if (patch.theme) i.settings.theme = patch.theme
     if (patch.gridSize !== undefined) i.settings.gridSize = patch.gridSize
     await saveIdx(i)
     return { settings: i.settings }
+  },
+  createWorkspace: async (name: string) => {
+    const i = await idx()
+    const w: any = { id: newId(), name: name.trim() || 'New workspace', ownerSub: 'local', role: 'owner' }
+    i.workspaces.push(w)
+    await saveIdx(i)
+    return { workspace: w }
   },
   scenes: async () => {
     const i = await idx()
@@ -176,7 +198,11 @@ export const api = {
   },
   collections: async () => {
     const i = await idx()
-    return { collections: i.collections }
+    const collections = i.collections.map((c) => ({
+      ...c,
+      sceneCount: i.scenes.filter((s) => s.collectionId === c.id).length,
+    }))
+    return { collections }
   },
   createCollection: async (name: string) => {
     const i = await idx()

@@ -2571,3 +2571,16 @@ html.theme-dark .skeleton {
   justify-content: space-between;
   gap: 8px;
 }
+
+.rename-form.inline {
+  position: static;
+  inset: auto;
+  background: transparent;
+  padding: 0;
+  border-top: none;
+  flex: 1;
+  min-width: 0;
+}
+.rename-form.inline input { font-size: 12.5px; padding: 4px 6px; }
+.rename-form.inline button { padding: 0 8px; font-size: 12px; }
+.rename-form.inline .ghost { background: transparent; color: var(--muted); }

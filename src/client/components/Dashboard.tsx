@@ -39,6 +39,9 @@ export function Dashboard({
   const [notice, setNotice] = useState('')
   const [creatingCollection, setCreatingCollection] = useState(false)
   const [collectionName, setCollectionName] = useState('')
+  const [renamingCollection, setRenamingCollection] = useState<{ id: string; name: string } | null>(null)
+  const [creatingWorkspace, setCreatingWorkspace] = useState(false)
+  const [workspaceName, setWorkspaceName] = useState('')
   const [sceneMenu, setSceneMenu] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
   const [inviteEmail, setInviteEmail] = useState('')
@@ -52,6 +55,9 @@ export function Dashboard({
     grid: data.settings.gridSize,
   })
   const [settingsLoaded, setSettingsLoaded] = useState(false)
+  useEffect(() => {
+    setSettings({ name: data.workspace.name, theme: data.settings.theme, grid: data.settings.gridSize })
+  }, [data.workspace.id, data.workspace.name, data.settings.theme, data.settings.gridSize])
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [showTour, setShowTour] = useState(() => !localStorage.getItem('inkflow.guidedTourSeen') && !!localStorage.getItem('inkflow.tourSeen'))
   const [docsOpen, setDocsOpen] = useState(false)
@@ -134,6 +140,27 @@ export function Dashboard({
     }, 'Collection created.')
   }
 
+  async function renameCollection(id: string, name: string) {
+    const value = name.trim()
+    if (!value) return
+    await run(async () => {
+      await api.renameCollection(id, value)
+      setRenamingCollection(null)
+    }, 'Collection renamed.')
+  }
+
+  async function createWorkspace(event: React.FormEvent) {
+    event.preventDefault()
+    if (!workspaceName.trim()) return
+    await run(async () => {
+      const r = await api.createWorkspace(workspaceName.trim())
+      setWorkspace(r.workspace.id)
+      onWorkspaceChange(r.workspace.id)
+      setWorkspaceName('')
+      setCreatingWorkspace(false)
+    }, 'Workspace created.')
+  }
+
   async function toggleFavorite(scene: SceneMeta) {
     await run(async () => {
       await api.updateScene(scene.id, { favorite: !scene.favorite })
@@ -176,7 +203,6 @@ export function Dashboard({
         theme: settings.theme,
         gridSize: settings.grid,
       })
-      setSettings((s) => ({ ...s, byok: '' }))
     }, 'Settings saved.')
   }
 
@@ -256,7 +282,7 @@ export function Dashboard({
             ariaLabel="Workspace"
             value={data.workspace.id}
             onChange={(next) => {
-              setWorkspace(next === data.workspace.id ? null : next)
+              setWorkspace(next)
               onWorkspaceChange(next)
             }}
             options={data.workspaces.map((workspace) => ({
@@ -264,6 +290,17 @@ export function Dashboard({
               label: workspace.name,
             }))}
           />
+          {isAdmin && (
+            <button className="icon-button tiny" title="New workspace" onClick={() => setCreatingWorkspace((v) => !v)}>
+              <Icon name="plus" size={14} />
+            </button>
+          )}
+          {creatingWorkspace && (
+            <form className="new-collection" onSubmit={(e) => void createWorkspace(e)}>
+              <input autoFocus value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} placeholder="Workspace name" maxLength={60} />
+              <button disabled={busy || !workspaceName.trim()}>Add</button>
+            </form>
+          )}
         </div>
 
         <nav className="side-nav">
@@ -294,24 +331,39 @@ export function Dashboard({
             {data.collections.length === 0 && <p className="muted tiny">No collections yet.</p>}
             {data.collections.map((collection) => (
               <div key={collection.id} className={`collection-row ${view.kind === 'collection' && view.id === collection.id ? 'active' : ''}`}>
-                <button className="collection-name" onClick={() => setView({ kind: 'collection', id: collection.id })}>
-                  <Icon name="folder" size={15} /> {collection.name}
-                  <span className="count">{collection.sceneCount}</span>
-                </button>
-                {isAdmin && (
-                  <button
-                    className="icon-button tiny"
-                    title="Delete collection"
-                    onClick={() => {
-                      if (!confirm(`Delete collection “${collection.name}”? Scenes stay in All scenes.`)) return
-                      void run(async () => {
-                        await api.deleteCollection(collection.id)
-                        if (view.kind === 'collection' && view.id === collection.id) setView({ kind: 'all' })
-                      }, 'Collection deleted.')
-                    }}
-                  >
-                    <Icon name="trash" size={13} />
-                  </button>
+                {renamingCollection?.id === collection.id ? (
+                  <form className="rename-form inline" onSubmit={(e) => { e.preventDefault(); void renameCollection(collection.id, renamingCollection.name) }}>
+                    <input autoFocus value={renamingCollection.name} onChange={(e) => setRenamingCollection({ id: collection.id, name: e.target.value })} maxLength={60} />
+                    <button disabled={busy || !renamingCollection.name.trim()}>Save</button>
+                    <button type="button" className="ghost tiny" onClick={() => setRenamingCollection(null)}>Cancel</button>
+                  </form>
+                ) : (
+                  <>
+                    <button className="collection-name" onClick={() => setView({ kind: 'collection', id: collection.id })}>
+                      <Icon name="folder" size={15} /> {collection.name}
+                      <span className="count">{collection.sceneCount}</span>
+                    </button>
+                    {isAdmin && (
+                      <>
+                        <button className="icon-button tiny" title="Rename collection" onClick={() => setRenamingCollection({ id: collection.id, name: collection.name })}>
+                          <Icon name="text" size={13} />
+                        </button>
+                        <button
+                          className="icon-button tiny"
+                          title="Delete collection"
+                          onClick={() => {
+                            if (!confirm(`Delete collection “${collection.name}”? Scenes stay in All scenes.`)) return
+                            void run(async () => {
+                              await api.deleteCollection(collection.id)
+                              if (view.kind === 'collection' && view.id === collection.id) setView({ kind: 'all' })
+                            }, 'Collection deleted.')
+                          }}
+                        >
+                          <Icon name="trash" size={13} />
+                        </button>
+                      </>
+                    )}
+                  </>
                 )}
               </div>
             ))}
