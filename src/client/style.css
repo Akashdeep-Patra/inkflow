@@ -628,27 +628,7 @@ a.large {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-}
-.search-box {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  border: 1px solid var(--line);
-  background: var(--paper);
-  border-radius: 10px;
-  padding: 0 10px;
-  color: var(--muted);
-  height: 36px;
-}
-.search-box input {
-  border: 0;
-  background: transparent;
-  outline: none;
-  width: 190px;
-  font-size: 13px;
-  color: var(--ink);
-}
-.empty-state {
+}.empty-state {
   text-align: center;
   border: 1px dashed #ddd9d0;
   border-radius: 18px;
@@ -1108,17 +1088,21 @@ a.large {
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 6px 10px;
-  font-size: 13px;
-  line-height: 1.4;
+  padding: 9px 12px;
+  font-size: 13.5px;
+  line-height: 1.45;
   outline: none;
-  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
   width: 100%;
+  min-height: 38px;
 }
 .input:focus,
-.textarea:focus {
+.textarea:focus,
+.input:focus-visible,
+.textarea:focus-visible {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: none;
 }
 .input::placeholder,
 .textarea::placeholder {
@@ -1126,15 +1110,51 @@ a.large {
 }
 .textarea {
   resize: vertical;
-  min-height: 72px;
+  min-height: 80px;
+  padding: 10px 12px;
 }
 .input.sm {
-  padding: 3px 8px;
+  padding: 6px 10px;
   font-size: 12.5px;
   border-radius: 6px;
+  min-height: 30px;
 }
 .title-input.input {
   width: 260px;
+}
+/* search box: container provides border, input is transparent */
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 10px;
+  padding: 0 12px;
+  color: var(--muted);
+  height: 40px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.search-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.search-box input,
+.search-box .input {
+  border: 0;
+  background: transparent;
+  outline: none;
+  box-shadow: none;
+  padding: 0;
+  min-height: 0;
+  width: 190px;
+  color: var(--ink);
+}
+.search-box input:focus,
+.search-box .input:focus {
+  border: 0;
+  box-shadow: none;
+  outline: none;
 }
 .save-status {
   display: flex;
