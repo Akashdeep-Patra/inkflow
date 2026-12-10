@@ -46,6 +46,7 @@ import { CommentsPanel } from './CommentsPanel'
 import { ShareDialog } from './ShareDialog'
 import { Input } from './Input'
 import { Tooltip } from './Tooltip'
+import { Breadcrumbs } from './Breadcrumbs'
 
 type Tool =
   | 'hand'
@@ -1308,9 +1309,10 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         >
           <Icon name={theme === 'dark' ? 'sun' : 'moon'} /> <span className="hide-small">{theme === 'dark' ? 'Light' : 'Dark'}</span>
         </button>
-        <button className="ghost" title="Back to dashboard" onClick={exitEditor} aria-label="Back">
-          <Icon name="arrowLeft" /> <span className="hide-small">Back</span>
-        </button>
+        <Breadcrumbs items={[
+          { label: 'Dashboard', onClick: exitEditor, icon: <Icon name="arrowLeft" /> },
+          { label: title || 'Untitled' },
+        ]} />
         <div className="scene-title-wrap">
           {editingTitle ? (
             <Input
