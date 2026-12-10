@@ -1542,7 +1542,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               <g opacity={theme === 'dark' ? 0.16 : 0.6}>
                 <defs>
                   <pattern id="grid" width={grid} height={grid} patternUnits="userSpaceOnUse">
-                    <path d={`M ${grid} 0 L 0 0 0 ${grid}`} fill="none" stroke={theme === 'dark' ? '#8b949e' : '#d7d3c9'} strokeWidth="1" />
+                    <path d={`M ${grid} 0 L 0 0 0 ${grid}`} fill="none" stroke="var(--muted)" strokeWidth="1" opacity="0.5" />
                   </pattern>
                 </defs>
                 <rect
