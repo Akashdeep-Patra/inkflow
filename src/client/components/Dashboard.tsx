@@ -5,6 +5,7 @@ import { api, setWorkspace } from '../api'
 import { Icon } from './Icon'
 import { Select, type SelectOption } from './Select'
 import { CommandPalette, type Command } from './CommandPalette'
+import { saveHandle } from '../storage/fileSystem'
 import { Menu } from './Menu'
 
 type View =
@@ -574,6 +575,21 @@ export function Dashboard({
                   />
                 </label>
               </div>
+            </div>
+            <div className="panel">
+              <h2>Storage</h2>
+              <p className="muted small">Choose a folder on your computer to store your data. The app will read and write files in an <code>inkflow</code> folder inside it.</p>
+              <button className="ghost" onClick={async () => {
+                try {
+                  const handle = await (window as any).showDirectoryPicker()
+                  await saveHandle(handle)
+                  flash('Storage folder set. Reload to use it.')
+                } catch (e) {
+                  if ((e as Error)?.name !== 'AbortError') flash('Could not set folder.')
+                }
+              }}>
+                Choose storage folder
+              </button>
             </div>
             <div className="panel">
               <h2>Security</h2>

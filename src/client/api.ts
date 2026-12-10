@@ -13,145 +13,271 @@ import type {
   WorkspaceData,
   WorkspaceSettings,
 } from '../shared/types'
+import { createStorage } from './storage'
+import type { StorageProvider } from './storage/types'
+import type { IndexData } from './storage/types'
+
+let storagePromise: Promise<StorageProvider> | null = null
+function storage(): Promise<StorageProvider> {
+  if (!storagePromise) storagePromise = createStorage()
+  return storagePromise
+}
+
+let cachedIndex: IndexData | null = null
+async function idx(): Promise<IndexData> {
+  if (cachedIndex) return cachedIndex
+  const s = await storage()
+  cachedIndex = await s.loadIndex()
+  return cachedIndex
+}
+async function saveIdx(i: IndexData) {
+  cachedIndex = i
+  const s = await storage()
+  await s.saveIndex(i)
+}
 
 let workspaceId: string | null = localStorage.getItem('excalidraw.workspace')
-
 export function setWorkspace(id: string | null) {
   workspaceId = id
   if (id) localStorage.setItem('excalidraw.workspace', id)
   else localStorage.removeItem('excalidraw.workspace')
 }
-
 export function getWorkspace() {
   return workspaceId
 }
-
 export class ApiError extends Error {
   status: number
-  constructor(message: string, status: number) {
+  constructor(message: string, status = 400) {
     super(message)
     this.status = status
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(workspaceId ? { 'x-workspace': workspaceId } : {}),
-      ...(init.headers ?? {}),
-    },
-  })
-  const body = (await response.json().catch(() => null)) as (T & { error?: string; scene?: Scene }) | null
-  if (!response.ok)
-    throw new ApiError(body?.error || 'The request failed. Please try again.', response.status)
-  return body as T
+function newId() {
+  return (crypto as any).randomUUID ? crypto.randomUUID() : `id-${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
+function toSceneMeta(s: Scene): SceneMeta {
+  const { content, ...meta } = s
+  return { ...meta, elementCount: s.content?.elements?.length ?? 0 }
 }
 
 export const api = {
-  session: () => request<Session>('/api/session'),
-  workspace: () => request<WorkspaceData>('/api/workspace'),
-  updateWorkspace: (patch: Partial<WorkspaceSettings> & { name?: string; byokKey?: string }) =>
-    request<{ settings: WorkspaceSettings }>('/api/workspace', {
-      method: 'PATCH',
-      body: JSON.stringify(patch),
-    }),
-  scenes: () => request<{ scenes: SceneMeta[] }>('/api/scenes'),
-  scene: (id: string) => request<{ scene: Scene; canEdit: boolean }>(`/api/scenes/${id}`),
-  createScene: (body: { title?: string; collectionId?: string | null; content?: SceneContent; thumbnail?: string | null }) =>
-    request<{ scene: Scene }>('/api/scenes', { method: 'POST', body: JSON.stringify(body) }),
-  updateScene: (
-    id: string,
-    body: {
-      title?: string
-      favorite?: boolean
-      collectionId?: string | null
-      content?: SceneContent
-      thumbnail?: string | null
-      version?: number
-    },
-  ) =>
-    request<{ scene: Scene }>(`/api/scenes/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    }),
-  deleteScene: (id: string) => request<{ ok: boolean }>(`/api/scenes/${id}`, { method: 'DELETE' }),
-  duplicateScene: (id: string) =>
-    request<{ scene: Scene }>(`/api/scenes/${id}/duplicate`, { method: 'POST' }),
-  collections: () => request<{ collections: Collection[] }>('/api/collections'),
-  createCollection: (name: string) =>
-    request<{ collection: Collection }>('/api/collections', {
-      method: 'POST',
-      body: JSON.stringify({ name }),
-    }),
-  renameCollection: (id: string, name: string) =>
-    request<{ collection: Collection }>(`/api/collections/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ name }),
-    }),
-  deleteCollection: (id: string) =>
-    request<{ ok: boolean }>(`/api/collections/${id}`, { method: 'DELETE' }),
-  comments: (sceneId: string) => request<{ comments: Comment[] }>(`/api/scenes/${sceneId}/comments`),
-  addComment: (sceneId: string, body: { body: string; elementId?: string | null; x: number; y: number }) =>
-    request<{ comment: Comment }>(`/api/scenes/${sceneId}/comments`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  updateComment: (id: string, body: { resolved?: boolean; body?: string }) =>
-    request<{ comment: Comment }>(`/api/comments/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    }),
-  deleteComment: (id: string) => request<{ ok: boolean }>(`/api/comments/${id}`, { method: 'DELETE' }),
-  shareLinks: (sceneId: string) => request<{ links: ShareLink[] }>(`/api/scenes/${sceneId}/share`),
-  share: (sceneId: string, permission: 'view' | 'edit') =>
-    request<{ link: ShareLink }>(`/api/scenes/${sceneId}/share`, {
-      method: 'POST',
-      body: JSON.stringify({ permission }),
-    }),
-  unshare: (sceneId: string, linkId: string) =>
-    request<{ ok: boolean }>(`/api/scenes/${sceneId}/share/${linkId}`, { method: 'DELETE' }),
-  saveLibrary: (body: { name: string; elements: unknown[] }) =>
-    request<{ library: LibraryItem }>('/api/library', { method: 'POST', body: JSON.stringify(body) }),
-  deleteLibrary: (id: string) => request<{ ok: boolean }>(`/api/library/${id}`, { method: 'DELETE' }),
-  invite: (email: string, role: string) =>
-    request<{ invite: Invite }>('/api/invites', { method: 'POST', body: JSON.stringify({ email, role }) }),
-  removeMember: (sub: string) =>
-    request<{ ok: boolean }>(`/api/members/${encodeURIComponent(sub)}`, { method: 'DELETE' }),
-  apiKeys: () => request<{ keys: ApiKeyInfo[] }>('/api/api-keys'),
-  createApiKey: (name: string) =>
-    request<{ key: { id: string; name: string; secret: string } }>('/api/api-keys', {
-      method: 'POST',
-      body: JSON.stringify({ name }),
-    }),
-  deleteApiKey: (id: string) =>
-    request<{ ok: boolean }>(`/api/api-keys/${id}`, { method: 'DELETE' }),
-  logs: () => request<{ logs: ActivityLog[] }>('/api/logs'),
-  presence: (sceneId: string) =>
-    request<{ users: Array<{ sub: string; name: string; x: number; y: number }> }>(
-      `/api/scenes/${sceneId}/presence`,
-    ),
-  sendPresence: (sceneId: string, x: number, y: number) =>
-    request<{ ok: boolean }>(`/api/scenes/${sceneId}/presence`, {
-      method: 'POST',
-      body: JSON.stringify({ x, y }),
-    }),
-  acceptInvite: (code: string) =>
-    request<{ workspaceId: string }>('/api/invites/accept', {
-      method: 'POST',
-      body: JSON.stringify({ code }),
-    }),
-  publicScene: (token: string) =>
-    request<{
-      scene: Scene
-      permission: 'view' | 'edit'
-      workspaceName: string
-      settings: WorkspaceSettings
-    }>(`/api/public/scenes/${token}`),
-  savePublicScene: (token: string, content: SceneContent) =>
-    request<{ scene: Scene }>(`/api/public/scenes/${token}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ content }),
-    }),
+  session: async (): Promise<Session> => ({ user: { sub: 'local', name: 'Local' }, mode: 'local', database: true }),
+  workspace: async (): Promise<WorkspaceData> => {
+    const i = await idx()
+    const scenes = await Promise.all(
+      i.scenes.map(async (m) => {
+        const content = (await (await storage()).loadScene(m.id)) ?? { elements: [], appState: {} }
+        return { ...m, content }
+      }),
+    )
+    const libraries = await (await storage()).loadLibrary()
+    return {
+      workspace: i.workspace,
+      workspaces: i.workspaces,
+      members: [{ sub: 'local', name: 'Local', email: null, role: 'owner', createdAt: Date.now() }],
+      invites: [],
+      collections: i.collections,
+      scenes: scenes.map(({ content, ...m }) => m as SceneMeta),
+      libraries,
+      settings: i.settings,
+    }
+  },
+  updateWorkspace: async (patch: any) => {
+    const i = await idx()
+    if (patch.name) i.workspace.name = patch.name
+    if (patch.theme) i.settings.theme = patch.theme
+    if (patch.gridSize !== undefined) i.settings.gridSize = patch.gridSize
+    await saveIdx(i)
+    return { settings: i.settings }
+  },
+  scenes: async () => {
+    const i = await idx()
+    return { scenes: i.scenes }
+  },
+  scene: async (id: string) => {
+    const s = await storage()
+    const i = await idx()
+    const meta = i.scenes.find((m) => m.id === id)
+    if (!meta) throw new ApiError('Not found', 404)
+    const content = (await s.loadScene(id)) ?? { elements: [], appState: {} }
+    const scene: Scene = { ...meta, content } as Scene
+    return { scene, canEdit: true }
+  },
+  createScene: async (body: any) => {
+    const i = await idx()
+    const s = await storage()
+    const id = newId()
+    const now = Date.now()
+    const meta: SceneMeta = {
+      id,
+      workspaceId: i.workspace.id,
+      collectionId: body.collectionId ?? null,
+      title: body.title ?? 'Untitled',
+      favorite: false,
+      thumbnail: body.thumbnail ?? null,
+      elementCount: body.content?.elements?.length ?? 0,
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+      shared: false,
+      isPublic: false,
+    }
+    const content: SceneContent = body.content ?? { elements: [], appState: {} }
+    const scene: Scene = { ...meta, content }
+    await s.saveScene(scene)
+    i.scenes.unshift(meta)
+    await saveIdx(i)
+    return { scene }
+  },
+  updateScene: async (id: string, body: any) => {
+    const i = await idx()
+    const s = await storage()
+    const meta = i.scenes.find((m) => m.id === id)
+    if (!meta) throw new ApiError('Not found', 404)
+    if (body.title !== undefined) meta.title = body.title
+    if (body.favorite !== undefined) meta.favorite = body.favorite
+    if (body.collectionId !== undefined) meta.collectionId = body.collectionId
+    if (body.thumbnail !== undefined) meta.thumbnail = body.thumbnail
+    meta.updatedAt = Date.now()
+    if (body.version !== undefined) meta.version = body.version
+    const existing = await s.loadScene(id)
+    const content: SceneContent = body.content ?? existing ?? { elements: [], appState: {} }
+    meta.elementCount = content.elements?.length ?? 0
+    const scene: Scene = { ...meta, content }
+    await s.saveScene(scene)
+    const ix = i.scenes.findIndex((m) => m.id === id)
+    if (ix >= 0) i.scenes[ix] = meta
+    await saveIdx(i)
+    return { scene }
+  },
+  deleteScene: async (id: string) => {
+    const i = await idx()
+    const s = await storage()
+    await s.deleteScene(id)
+    i.scenes = i.scenes.filter((m) => m.id !== id)
+    if (i.lastSceneId === id) i.lastSceneId = null
+    await saveIdx(i)
+    return { ok: true }
+  },
+  duplicateScene: async (id: string) => {
+    const i = await idx()
+    const s = await storage()
+    const meta = i.scenes.find((m) => m.id === id)
+    if (!meta) throw new ApiError('Not found', 404)
+    const content = (await s.loadScene(id)) ?? { elements: [], appState: {} }
+    const newMeta: SceneMeta = { ...meta, id: newId(), title: `${meta.title} (copy)`, createdAt: Date.now(), updatedAt: Date.now() }
+    const scene: Scene = { ...newMeta, content }
+    await s.saveScene(scene)
+    i.scenes.unshift(newMeta)
+    await saveIdx(i)
+    return { scene }
+  },
+  collections: async () => {
+    const i = await idx()
+    return { collections: i.collections }
+  },
+  createCollection: async (name: string) => {
+    const i = await idx()
+    const c: Collection = { id: newId(), name, createdAt: Date.now(), sceneCount: 0 }
+    i.collections.push(c)
+    await saveIdx(i)
+    return { collection: c }
+  },
+  renameCollection: async (id: string, name: string) => {
+    const i = await idx()
+    const c = i.collections.find((x) => x.id === id)
+    if (!c) throw new ApiError('Not found', 404)
+    c.name = name
+    await saveIdx(i)
+    return { collection: c }
+  },
+  deleteCollection: async (id: string) => {
+    const i = await idx()
+    i.collections = i.collections.filter((c) => c.id !== id)
+    i.scenes.forEach((m) => { if (m.collectionId === id) m.collectionId = null })
+    await saveIdx(i)
+    return { ok: true }
+  },
+  comments: async (sceneId: string) => {
+    const s = await storage()
+    const comments = await s.loadComments(sceneId)
+    return { comments }
+  },
+  addComment: async (sceneId: string, body: any) => {
+    const s = await storage()
+    const c: Comment = {
+      id: newId(),
+      sceneId,
+      authorSub: 'local',
+      authorName: 'Local',
+      body: body.body,
+      elementId: body.elementId ?? null,
+      x: body.x,
+      y: body.y,
+      resolved: false,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    }
+    await s.saveComment(c)
+    return { comment: c }
+  },
+  updateComment: async (id: string, body: any) => {
+    const s = await storage()
+    // find comment by scanning; need sceneId unknown. We'll search all? Simplify: require caller passes? API signature only id.
+    // We'll load comments for all scenes? Instead, store comments globally in index? Fallback: scan scenes.
+    const i = await idx()
+    let found: Comment | null = null
+    for (const m of i.scenes) {
+      const list = await s.loadComments(m.id)
+      const c = list.find((x) => x.id === id)
+      if (c) { found = c; break }
+    }
+    if (!found) throw new ApiError('Not found', 404)
+    if (body.resolved !== undefined) found.resolved = body.resolved
+    if (body.body !== undefined) found.body = body.body
+    found.updatedAt = Date.now()
+    await s.saveComment(found)
+    return { comment: found }
+  },
+  deleteComment: async (id: string) => {
+    const s = await storage()
+    await s.deleteComment(id)
+    return { ok: true }
+  },
+  shareLinks: async (_sceneId?: string) => ({ links: [] as ShareLink[] }),
+  share: async (_sceneId?: string, permission?: 'view' | 'edit') => ({ link: { id: newId(), sceneId: _sceneId ?? '', permission: permission ?? 'view', createdAt: Date.now() } }),
+  unshare: async (_sceneId?: string, _linkId?: string) => ({ ok: true }),
+  saveLibrary: async (body: any) => {
+    const s = await storage()
+    const item: LibraryItem = { id: newId(), name: body.name, elements: body.elements, createdAt: Date.now() }
+    await s.saveLibrary(item)
+    return { library: item }
+  },
+  deleteLibrary: async (id: string) => {
+    const s = await storage()
+    await s.deleteLibrary(id)
+    return { ok: true }
+  },
+  invite: async (email?: string, role?: string) => ({ invite: { id: newId(), email: email ?? '', role: (role as any) ?? 'member', code: '', createdAt: Date.now() } }),
+  removeMember: async (_sub?: string) => ({ ok: true }),
+  apiKeys: async () => ({ keys: [] as ApiKeyInfo[] }),
+  createApiKey: async (name?: string) => ({ key: { id: newId(), name: name ?? '', secret: '' } }),
+  deleteApiKey: async (_id?: string) => ({ ok: true }),
+  logs: async () => ({ logs: [] as ActivityLog[] }),
+  presence: async (_sceneId?: string) => ({ users: [] }),
+  sendPresence: async (_sceneId?: string, _x?: number, _y?: number) => ({ ok: true }),
+  acceptInvite: async () => ({ workspaceId: 'local' }),
+  publicScene: async (token: string) => {
+    // token is scene id in local mode
+    const r = await api.scene(token)
+    const i = await idx()
+    return { scene: r.scene, permission: 'edit' as const, workspaceName: i.workspace.name, settings: i.settings }
+  },
+  savePublicScene: async (token: string, content: SceneContent) => {
+    return api.updateScene(token, { content })
+  },
 }
+
+// keep setWorkspace/getWorkspace already exported

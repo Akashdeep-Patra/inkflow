@@ -4,6 +4,12 @@ import type { Session, WorkspaceData } from '../shared/types'
 import { api, setWorkspace } from './api'
 import { Dashboard } from './components/Dashboard'
 import { DashboardSkeleton, EditorSkeleton } from './components/Skeleton'
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {})
+  })
+}
 import { Editor } from './components/Editor'
 import { Icon } from './components/Icon'
 import './style.css'
@@ -113,24 +119,10 @@ function App() {
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
   }, [])
-  const [session, setSession] = useState<Session | null>(null)
-  const [sessionLoaded, setSessionLoaded] = useState(false)
+  const [session] = useState<Session | null>({ user: { sub: 'local', name: 'Local' }, mode: 'local', database: true })
+  const [sessionLoaded, setSessionLoaded] = useState(true)
   const [data, setData] = useState<WorkspaceData | null>(null)
   const [error, setError] = useState('')
-  const [joining, setJoining] = useState(false)
-
-  const loadSession = useCallback(async () => {
-    try {
-      const current = await api.session()
-      setSession(current)
-      return current
-    } catch {
-      setSession(null)
-      return null
-    } finally {
-      setSessionLoaded(true)
-    }
-  }, [])
 
   const refresh = useCallback(async () => {
     try {
@@ -144,25 +136,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    void (async () => {
-      const current = await loadSession()
-      if (!current?.user || !current.database) return
-      const joinMatch = path.match(/^\/join\/([^/]+)/)
-      if (joinMatch) {
-        setJoining(true)
-        try {
-          await api.acceptInvite(joinMatch[1]!)
-          await refresh()
-          navigate('/')
-        } catch (e) {
-          setError(e instanceof Error ? e.message : 'Could not join the workspace.')
-        } finally {
-          setJoining(false)
-        }
-        return
-      }
-      await refresh()
-    })()
+    void refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -218,10 +192,6 @@ function App() {
         }
       />
     )
-  }
-
-  if (joining) {
-    return <DashboardSkeleton />
   }
 
   if (!data) {
