@@ -45,6 +45,7 @@ import { EditorSkeleton } from './Skeleton'
 import { CommentsPanel } from './CommentsPanel'
 import { ShareDialog } from './ShareDialog'
 import { Input } from './Input'
+import { Tooltip } from './Tooltip'
 
 type Tool =
   | 'hand'
@@ -1487,25 +1488,28 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         {!readOnly && (
           <aside className="toolbar" aria-label="Tools">
             {TOOLS.map((item) => (
-              <button
-                key={item.id}
-                className={`tool ${tool === item.id ? 'active' : ''}`}
-                title={`${item.label} — ${item.key}`}
-                aria-label={item.label}
-                aria-pressed={tool === item.id}
-                onClick={() => {
-                  setTool(item.id)
-                  if (item.id !== 'select') setSelected([])
-                }}
-              >
-                <Icon name={item.id} />
-                <span className="tool-key">{item.key}</span>
-              </button>
+              <Tooltip key={item.id} label={`${item.label} (${item.key})`} side="right">
+                <button
+                  className={`tool ${tool === item.id ? 'active' : ''}`}
+                  title={`${item.label} — ${item.key}`}
+                  aria-label={item.label}
+                  aria-pressed={tool === item.id}
+                  onClick={() => {
+                    setTool(item.id)
+                    if (item.id !== 'select') setSelected([])
+                  }}
+                >
+                  <Icon name={item.id} />
+                  <span className="tool-key">{item.key}</span>
+                </button>
+              </Tooltip>
             ))}
             <div className="toolbar-sep" />
-            <button className="tool" title="Save selection to library" onClick={() => void saveLibrary()} aria-label="Save to library">
-              <Icon name="library" />
-            </button>
+            <Tooltip label="Save selection to library" side="right">
+              <button className="tool" title="Save selection to library" onClick={() => void saveLibrary()} aria-label="Save to library">
+                <Icon name="library" />
+              </button>
+            </Tooltip>
           </aside>
         )}
 
@@ -2031,16 +2035,24 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
         <div className="editor-footer">
           <div className="footer-left">
-            <button className="icon-button small" onClick={undo} disabled={!history.past.length} title="Undo (Ctrl+Z)">
-              <Icon name="undo" />
-            </button>
-            <button className="icon-button small" onClick={redo} disabled={!history.future.length} title="Redo (Ctrl+Shift+Z)">
-              <Icon name="redo" />
-            </button>
+            <Tooltip label="Undo (Ctrl+Z)" side="top">
+              <button className="icon-button small" onClick={undo} disabled={!history.past.length} title="Undo (Ctrl+Z)">
+                <Icon name="undo" />
+              </button>
+            </Tooltip>
+            <Tooltip label="Redo (Ctrl+Shift+Z)" side="top">
+              <button className="icon-button small" onClick={redo} disabled={!history.future.length} title="Redo (Ctrl+Shift+Z)">
+                <Icon name="redo" />
+              </button>
+            </Tooltip>
             <div className="zoom-control">
-              <button className="icon-button small" onClick={() => zoomTo(view.zoom / 1.2)} title="Zoom out"><Icon name="minus" /></button>
+              <Tooltip label="Zoom out" side="top">
+                <button className="icon-button small" onClick={() => zoomTo(view.zoom / 1.2)} title="Zoom out"><Icon name="minus" /></button>
+              </Tooltip>
               <button className="zoom-value" onClick={() => setZoomMenu((v) => !v)}>{Math.round(view.zoom * 100)}%</button>
-              <button className="icon-button small" onClick={() => zoomTo(view.zoom * 1.2)} title="Zoom in"><Icon name="plus" /></button>
+              <Tooltip label="Zoom in" side="top">
+                <button className="icon-button small" onClick={() => zoomTo(view.zoom * 1.2)} title="Zoom in"><Icon name="plus" /></button>
+              </Tooltip>
               {zoomMenu && (
                 <div className="zoom-menu">
                   {[50, 100, 200, 400].map((value) => (
@@ -2061,9 +2073,11 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   : `Draw with the ${tool} tool`}
           </div>
           <div className="footer-right">
-            <button className="icon-button small" title="Toggle minimap (Alt+M)" onClick={() => setShowMinimap((value) => !value)}>
-              <Icon name="maximize" size={15} />
-            </button>
+            <Tooltip label="Toggle minimap (Alt+M)" side="top">
+              <button className="icon-button small" title="Toggle minimap (Alt+M)" onClick={() => setShowMinimap((value) => !value)}>
+                <Icon name="maximize" size={15} />
+              </button>
+            </Tooltip>
             {showMinimap && (
             <div className="minimap" title="Minimap" onClick={(e) => {
               const rect = e.currentTarget.getBoundingClientRect()
