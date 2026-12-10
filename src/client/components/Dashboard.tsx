@@ -564,6 +564,11 @@ export function Dashboard({
               <h2>Export and import</h2>
               <p className="muted small">Use Export in a scene to download it as JSON. Import is available from the dashboard. This is the way to move data between devices.</p>
             </div>
+            <div className="panel">
+              <h2>Welcome tour</h2>
+              <p className="muted small">Show the first-run walkthrough again.</p>
+              <button className="ghost" onClick={() => { localStorage.removeItem('inkflow.tourSeen'); window.location.reload() }}>Replay tour</button>
+            </div>
           </section>
         )}
       </main>

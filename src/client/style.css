@@ -1839,11 +1839,19 @@ a.large {
   position: fixed;
   inset: 0;
   background: rgba(20, 20, 30, 0.42);
-  backdrop-filter: blur(2px);
   display: grid;
   place-items: center;
   z-index: 100;
   padding: 20px;
+}
+
+.welcome-modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 101;
+  margin: 0;
 }
 .modal {
   background: var(--paper);
@@ -2453,4 +2461,32 @@ html.theme-dark .skeleton {
   font-size: 18px;
   font-weight: 650;
   margin: 0 0 8px;
+}
+
+.desktop-only {
+  background: var(--bg, #f5f6f8);
+}
+.desktop-only-card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 40px 32px;
+  max-width: 420px;
+  text-align: center;
+  box-shadow: 0 30px 80px -30px rgba(10, 10, 20, 0.25);
+}
+.desktop-only-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 20px;
+  background: var(--accent-soft, #e6f2f0);
+  color: var(--accent);
+  margin-bottom: 16px;
+}
+.desktop-only-card h1 {
+  margin: 0 0 8px;
+  font-size: 22px;
 }

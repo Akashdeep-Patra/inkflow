@@ -41,7 +41,7 @@ export function WelcomeTour() {
     <Dialog.Root open={open} onOpenChange={(v) => { if (!v) close() }}>
       <Dialog.Portal>
         <Dialog.Overlay className="modal-backdrop" />
-        <Dialog.Content className="modal" aria-describedby="tour-desc">
+        <Dialog.Content className="modal welcome-modal" aria-describedby="tour-desc">
           <Dialog.Title className="modal-title">{STEPS[step].title}</Dialog.Title>
           <Dialog.Description id="tour-desc" className="muted small">
             {STEPS[step].body}
