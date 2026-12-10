@@ -284,37 +284,6 @@ export function Dashboard({
           </Tooltip>
         </div>
 
-        <div className="workspace-select">
-          <span className="muted tiny">Workspace</span>
-          <div className="workspace-select-row">
-            <Select
-              ariaLabel="Workspace"
-              value={data.workspace.id}
-              onChange={(next) => {
-                setWorkspace(next)
-                onWorkspaceChange(next)
-              }}
-              options={data.workspaces.map((workspace) => ({
-                value: workspace.id,
-                label: workspace.name,
-              }))}
-            />
-            {isAdmin && (
-              <Tooltip label="New workspace" side="right">
-                <IconButton size="md" title="New workspace" onClick={() => setCreatingWorkspace((v) => !v)}>
-                  <Icon name="plus" size={16} />
-                </IconButton>
-              </Tooltip>
-            )}
-          </div>
-          {creatingWorkspace && (
-            <form className="new-collection" onSubmit={(e) => void createWorkspace(e)}>
-              <Input autoFocus value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} placeholder="Workspace name" maxLength={60} />
-              <button disabled={busy || !workspaceName.trim()}>Add</button>
-            </form>
-          )}
-        </div>
-
         <nav className="side-nav">
           <button className={view.kind === 'all' ? 'active' : ''} onClick={() => setView({ kind: 'all' })}>
             <Icon name="grid" /> All scenes <span className="count">{data.scenes.length}</span>
@@ -329,8 +298,8 @@ export function Dashboard({
             <span>Collections</span>
             {isAdmin && (
               <Tooltip label="New collection" side="right">
-                <IconButton size="sm" title="New collection" onClick={() => setCreatingCollection((v) => !v)}>
-                  <Icon name="plus" size={14} />
+                <IconButton variant="default" size="md" title="New collection" onClick={() => setCreatingCollection((v) => !v)}>
+                  <Icon name="plus" size={16} />
                 </IconButton>
               </Tooltip>
             )}
