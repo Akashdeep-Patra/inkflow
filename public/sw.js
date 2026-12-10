@@ -1,4 +1,4 @@
-const CACHE = 'inkflow-v1'
+const CACHE = 'inkflow-v2'
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png']
 
 self.addEventListener('install', (event) => {
@@ -35,5 +35,3 @@ self.addEventListener('fetch', (event) => {
     }),
   )
 })
-EOF
-echo done
