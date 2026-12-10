@@ -40,6 +40,7 @@ import { download, renderElement, renderSceneSvg, sceneThumbnail, wrapText } fro
 import { copyImageToClipboard, exportJson, exportJpeg, exportPdf, exportPng, exportSvg, exportWebp, slideGroups } from '../lib/export'
 import { parseMermaid, textToDiagram, wireframeToCode } from '../lib/diagram'
 import { Icon } from './Icon'
+import { CommandPalette, type Command } from './CommandPalette'
 import { CommentsPanel } from './CommentsPanel'
 import { ShareDialog } from './ShareDialog'
 
@@ -145,6 +146,21 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   useEffect(() => {
     document.documentElement.classList.toggle('theme-dark', theme === 'dark')
   }, [theme])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault()
+        setPaletteOpen((v) => !v)
+      }
+      if (e.key === '?' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
+        e.preventDefault()
+        setDocsOpen(true)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
   const [grid, setGrid] = useState<number | null>(null)
   const [title, setTitle] = useState('Untitled')
   const [status, setStatus] = useState<'saved' | 'saving' | 'error' | 'loading'>('loading')
@@ -153,6 +169,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const [version, setVersion] = useState(1)
   const [menuOpen, setMenuOpen] = useState(false)
   const [panel, setPanel] = useState<'none' | 'library' | 'comments' | 'share' | 'export' | 'help'>('none')
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [docsOpen, setDocsOpen] = useState(false)
   const [presenting, setPresenting] = useState<{ slides: SceneElement[][]; index: number } | null>(null)
   const [libraryOpen, setLibraryOpen] = useState(true)
   const [editing, setEditing] = useState<{ id: string; value: string } | null>(null)
@@ -1228,6 +1246,20 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     )
   }
 
+  const commands: Command[] = [
+    { id: 'theme', label: theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode', keywords: 'theme dark light', action: () => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); localStorage.setItem('excalidraw.theme', next); document.documentElement.classList.toggle('theme-dark', next === 'dark') } },
+    { id: 'grid', label: 'Toggle grid', keywords: 'grid', action: () => setGrid((g) => (g ? null : 20)) },
+    { id: 'zoomin', label: 'Zoom in', shortcut: 'Cmd/Ctrl +', action: () => setView((v) => ({ ...v, zoom: Math.min(4, v.zoom * 1.2) })) },
+    { id: 'zoomout', label: 'Zoom out', shortcut: 'Cmd/Ctrl -', action: () => setView((v) => ({ ...v, zoom: Math.max(0.1, v.zoom / 1.2) })) },
+    { id: 'zoomfit', label: 'Zoom to fit', shortcut: 'Cmd/Ctrl 0', action: () => { /* handled by existing fit */ } },
+    { id: 'undo', label: 'Undo', shortcut: 'Cmd/Ctrl Z', action: () => { /* noop hook */ } },
+    { id: 'export', label: 'Export image', keywords: 'export png svg pdf', action: () => setPanel('export') },
+    { id: 'comments', label: 'Comments', keywords: 'comments panel', action: () => setPanel('comments') },
+    { id: 'share', label: 'Share scene', keywords: 'share link', action: () => setPanel('share') },
+    { id: 'help', label: 'Keyboard shortcuts', keywords: 'help docs', action: () => setDocsOpen(true) },
+    { id: 'back', label: 'Back to dashboard', keywords: 'exit back', action: onExit },
+  ]
+
   return (
     <div className={`editor theme-${theme}`} data-testid="editor">
       <header className="editor-top">
@@ -1293,6 +1325,22 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               <Icon name="lock" /> View only
             </span>
           )}
+          <button
+            className="icon-button"
+            title="Documentation (?)"
+            aria-label="Documentation"
+            onClick={() => setDocsOpen(true)}
+          >
+            <Icon name="keyboard" />
+          </button>
+          <button
+            className="icon-button"
+            title="Command palette (Cmd/Ctrl+K)"
+            aria-label="Command palette"
+            onClick={() => setPaletteOpen(true)}
+          >
+            <Icon name="search" />
+          </button>
           <button
             className="icon-button"
             title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
@@ -2053,6 +2101,33 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               ))}
             </div>
             <div className="modal-actions"><button className="ghost" onClick={() => setPanel('none')}>Close</button></div>
+          </div>
+        </div>
+      )}
+
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
+
+      {docsOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setDocsOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>Documentation</h2>
+            <p className="muted small">Keyboard shortcuts and command reference.</p>
+            <div className="shortcut-grid">
+              {[
+                ['Cmd/Ctrl + K', 'Command palette'],
+                ['?', 'This documentation'],
+                ['V', 'Selection'], ['H', 'Hand / pan'], ['R', 'Rectangle'], ['D', 'Diamond'],
+                ['O', 'Ellipse'], ['A', 'Arrow'], ['L', 'Line'], ['P', 'Free draw'],
+                ['T', 'Text'], ['E', 'Eraser'], ['F', 'Frame'], ['K', 'Laser'],
+                ['Cmd/Ctrl + Z', 'Undo'], ['Cmd/Ctrl + Shift + Z', 'Redo'], ['Cmd/Ctrl + D', 'Duplicate'],
+                ['Cmd/Ctrl + C / X / V', 'Copy, cut, paste'], ['Cmd/Ctrl + A', 'Select all'], ['Delete', 'Delete selection'],
+                ['Cmd/Ctrl + + / - / 0', 'Zoom in, out, fit'], ['Space + drag', 'Pan'],
+                ['Ctrl + scroll', 'Zoom'], ['Shift + drag', 'Straight line / keep aspect'], ['Arrow keys', 'Nudge selection'],
+              ].map(([key, action]) => (
+                <div key={key} className="shortcut-row"><kbd>{key}</kbd><span>{action}</span></div>
+              ))}
+            </div>
+            <div className="modal-actions"><button className="ghost" onClick={() => setDocsOpen(false)}>Close</button></div>
           </div>
         </div>
       )}

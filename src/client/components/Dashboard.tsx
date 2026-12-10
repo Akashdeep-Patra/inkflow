@@ -4,6 +4,7 @@ import type { SceneMeta, Session, WorkspaceData } from '../../shared/types'
 import { api, setWorkspace } from '../api'
 import { Icon } from './Icon'
 import { Select, type SelectOption } from './Select'
+import { CommandPalette, type Command } from './CommandPalette'
 import { Menu } from './Menu'
 
 type View =
@@ -47,11 +48,28 @@ export function Dashboard({
     grid: data.settings.gridSize,
   })
   const [settingsLoaded, setSettingsLoaded] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [docsOpen, setDocsOpen] = useState(false)
   const [isDark, setIsDark] = useState(
     typeof document !== 'undefined' && document.documentElement.classList.contains('theme-dark'),
   )
   useEffect(() => {
     setIsDark(document.documentElement.classList.contains('theme-dark'))
+  }, [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault()
+        setPaletteOpen((v) => !v)
+      }
+      if (e.key === '?' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
+        e.preventDefault()
+        setDocsOpen(true)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
   }, [])
 
   const flash = (message: string) => {
@@ -154,6 +172,13 @@ export function Dashboard({
   }
 
   const isAdmin = data.workspace.role === 'owner' || data.workspace.role === 'admin'
+
+  const commands: Command[] = [
+    { id: 'newscene', label: 'New scene', keywords: 'create scene', action: () => { void (async () => { const r = await api.createScene({ title: 'Untitled' }); onOpenScene?.(r.scene.id) })() } },
+    { id: 'theme', label: isDark ? 'Switch to light mode' : 'Switch to dark mode', keywords: 'theme dark light', action: () => { const next = isDark ? 'light' : 'dark'; localStorage.setItem('excalidraw.theme', next); document.documentElement.classList.toggle('theme-dark', next === 'dark'); setIsDark(next === 'dark') } },
+    { id: 'docs', label: 'Documentation', keywords: 'help docs shortcuts', action: () => setDocsOpen(true) },
+    { id: 'settings', label: 'Open settings', keywords: 'settings', action: () => openSettings() },
+  ]
 
   return (
     <div className="dashboard">
@@ -285,6 +310,12 @@ export function Dashboard({
                 <p className="muted small">{scenes.length} scene{scenes.length === 1 ? '' : 's'} · saved to the cloud</p>
               </div>
               <div className="dash-actions">
+                <button className="icon-button" title="Documentation (?)" aria-label="Documentation" onClick={() => setDocsOpen(true)}>
+                  <Icon name="keyboard" />
+                </button>
+                <button className="icon-button" title="Command palette (Cmd/Ctrl+K)" aria-label="Command palette" onClick={() => setPaletteOpen(true)}>
+                  <Icon name="search" />
+                </button>
                 <button
                   className="icon-button"
                   title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
@@ -656,6 +687,25 @@ export function Dashboard({
           </section>
         )}
       </main>
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
+      {docsOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setDocsOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>Documentation</h2>
+            <p className="muted small">Keyboard shortcuts and command reference.</p>
+            <div className="shortcut-grid">
+              {[
+                ['Cmd/Ctrl + K', 'Command palette'],
+                ['?', 'This documentation'],
+                ['Cmd/Ctrl + Z', 'Undo'], ['Cmd/Ctrl + Shift + Z', 'Redo'],
+              ].map(([key, action]) => (
+                <div key={key} className="shortcut-row"><kbd>{key}</kbd><span>{action}</span></div>
+              ))}
+            </div>
+            <div className="modal-actions"><button className="ghost" onClick={() => setDocsOpen(false)}>Close</button></div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
