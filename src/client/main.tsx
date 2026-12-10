@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import type { Session, WorkspaceData } from '../shared/types'
 import { api, setWorkspace } from './api'
 import { Dashboard } from './components/Dashboard'
+import { WelcomeTour } from './components/WelcomeTour'
 import { DashboardSkeleton, EditorSkeleton } from './components/Skeleton'
 
 if ('serviceWorker' in navigator) {
@@ -215,6 +216,7 @@ function App() {
           void refresh()
         }}
       />
+      <WelcomeTour />
       {error && <p className="error floating">{error}</p>}
     </>
   )

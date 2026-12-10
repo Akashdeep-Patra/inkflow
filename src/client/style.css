@@ -2448,3 +2448,9 @@ html.theme-dark .badge {
 html.theme-dark .skeleton {
   background: #26262c;
 }
+
+.modal-title {
+  font-size: 18px;
+  font-weight: 650;
+  margin: 0 0 8px;
+}

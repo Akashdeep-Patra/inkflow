@@ -292,7 +292,7 @@ export function Dashboard({
           <span className="avatar">{session.user?.name?.slice(0, 1).toUpperCase() || 'Y'}</span>
           <div>
             <strong>{session.user?.name || 'Local preview'}</strong>
-            <span className="muted tiny">{session.user?.email || (session.mode === 'local' ? 'Local preview' : 'Signed in')}</span>
+            <span className="muted tiny">{session.user?.email || 'Stored on this device'}</span>
           </div>
           {session.mode === 'freebuff' ? (
             <form method="post" action="/auth/freebuff/signout">
@@ -310,7 +310,7 @@ export function Dashboard({
             <header className="dash-head">
               <div>
                 <h1>{heading}</h1>
-                <p className="muted small">{scenes.length} scene{scenes.length === 1 ? '' : 's'} · saved to the cloud</p>
+                <p className="muted small">{scenes.length} scene{scenes.length === 1 ? '' : 's'} · saved on this device</p>
               </div>
               <div className="dash-actions">
                 <button className="icon-button" title="Documentation (?)" aria-label="Documentation" onClick={() => setDocsOpen(true)}>
@@ -340,7 +340,7 @@ export function Dashboard({
                   <Icon name="flow" size={40} />
                 </span>
                 <h2>{query ? 'No scenes match your search' : 'Draw your first idea'}</h2>
-                <p className="muted">Create a scene, add shapes and share the link with your team.</p>
+                <p className="muted">Create a scene, add shapes, and export to share.</p>
                 {canEdit(data.workspace.role) && (
                   <button className="primary" onClick={() => void createScene()}><Icon name="plus" /> New scene</button>
                 )}
