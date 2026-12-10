@@ -189,6 +189,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const [sceneComments, setSceneComments] = useState<Array<{ id: string; x: number; y: number; resolved: boolean; body: string }>>([])
   const [zoomMenu, setZoomMenu] = useState(false)
   const [showMinimap, setShowMinimap] = useState(true)
+  const [showProperties, setShowProperties] = useState(() => localStorage.getItem('inkflow.showProperties') !== 'false')
   const [toast, setToast] = useState('')
 
   const elementsRef = useRef<SceneElement[]>([])
@@ -1417,6 +1418,12 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             <button className="menu-row" onClick={() => { setPanel('help'); setMenuOpen(false) }}>
               <Icon name="keyboard" /> Keyboard shortcuts
             </button>
+            <button className="menu-row" onClick={() => { setShowProperties((v) => { const next = !v; localStorage.setItem('inkflow.showProperties', String(next)); return next }); setMenuOpen(false) }}>
+              <Icon name="menu" /> {showProperties ? 'Hide' : 'Show'} properties panel
+            </button>
+            <button className="menu-row" onClick={() => { setShowMinimap((v) => !v); setMenuOpen(false) }}>
+              <Icon name="maximize" /> {showMinimap ? 'Hide' : 'Show'} minimap
+            </button>
             {!readOnly && (
               <>
                 <hr />
@@ -1676,7 +1683,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           )}
         </div>
 
-        {!readOnly && panel !== 'comments' && (
+        {!readOnly && panel !== 'comments' && showProperties && (
           <aside className="properties" aria-label="Properties">
             <div className="prop-tabs">
               <button

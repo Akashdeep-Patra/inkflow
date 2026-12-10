@@ -1406,11 +1406,11 @@ a.large {
   position: absolute;
   right: 12px;
   top: 12px;
-  width: 252px;
-  max-height: calc(100% - 90px);
+  bottom: 112px;
+  width: 224px;
   background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 12px;
   box-shadow: 0 12px 30px -18px rgba(20, 20, 40, 0.3);
   display: flex;
   flex-direction: column;
@@ -1441,7 +1441,7 @@ a.large {
 }
 .props-inner,
 .library-panel {
-  padding: 12px;
+  padding: 8px 10px;
   overflow-y: auto;
 }
 .prop-group {
