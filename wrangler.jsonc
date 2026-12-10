@@ -8,6 +8,9 @@
     "run_worker_first": true,
     "not_found_handling": "single-page-application"
   },
+  "vars": {
+    "ALLOW_OPEN_ACCESS": "1"
+  },
   // Only local data during development. Sites provisions its own database.
   "d1_databases": [
     { "binding": "DB", "database_name": "inkflow", "database_id": "46e86272-1eb4-459f-963b-ff2ce59d4003" }
