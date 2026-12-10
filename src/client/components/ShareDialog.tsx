@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ShareLink } from '../../shared/types'
 import { api } from '../api'
 import { Icon } from './Icon'
+import { Input } from './Input'
 
 export function ShareDialog({
   sceneId,
@@ -90,7 +91,7 @@ export function ShareDialog({
                 {link.permission === 'edit' ? <Icon name="edit" size={13} /> : <Icon name="lock" size={13} />}
                 {link.permission === 'edit' ? 'Can edit' : 'View only'}
               </span>
-              <input readOnly value={urlFor(link)} onFocus={(e) => e.target.select()} aria-label="Share link" />
+              <Input readOnly value={urlFor(link)} onFocus={(e) => e.target.select()} aria-label="Share link" />
               <button className="icon-button small" title="Copy link" onClick={() => { void navigator.clipboard?.writeText(urlFor(link)); onToast('Copied.') }}>
                 <Icon name="copy" />
               </button>

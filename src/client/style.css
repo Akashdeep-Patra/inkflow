@@ -1055,6 +1055,41 @@ a.large {
   background: var(--paper);
   width: 260px;
 }
+.input,
+.textarea {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  outline: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+  width: 100%;
+}
+.input:focus,
+.textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--muted);
+}
+.textarea {
+  resize: vertical;
+  min-height: 72px;
+}
+.input.sm {
+  padding: 3px 8px;
+  font-size: 12.5px;
+  border-radius: 6px;
+}
+.title-input.input {
+  width: 260px;
+}
 .save-status {
   display: flex;
   align-items: center;

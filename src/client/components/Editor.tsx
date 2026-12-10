@@ -44,6 +44,7 @@ import { CommandPalette, type Command } from './CommandPalette'
 import { EditorSkeleton } from './Skeleton'
 import { CommentsPanel } from './CommentsPanel'
 import { ShareDialog } from './ShareDialog'
+import { Input } from './Input'
 
 type Tool =
   | 'hand'
@@ -1257,7 +1258,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         </span>
         <span className="brand-name" style={{ fontWeight: 600, marginRight: 8 }}>Inkflow</span>
         <button
-          className="icon-button"
+          className="ghost"
           title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           aria-label="Toggle dark mode"
           onClick={() => {
@@ -1267,34 +1268,36 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             document.documentElement.classList.toggle('theme-dark', next === 'dark')
           }}
         >
-          <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
+          <Icon name={theme === 'dark' ? 'sun' : 'moon'} /> <span className="hide-small">{theme === 'dark' ? 'Light' : 'Dark'}</span>
         </button>
-        <button className="icon-button back" title="Back to dashboard" onClick={exitEditor} aria-label="Back">
-          <Icon name="arrowLeft" />
+        <button className="ghost" title="Back to dashboard" onClick={exitEditor} aria-label="Back">
+          <Icon name="arrowLeft" /> <span className="hide-small">Back</span>
         </button>
         <div className="scene-title-wrap">
-          <button
-            className="scene-title"
-            onClick={() => setEditingTitle(true)}
-            title="Rename scene"
-            disabled={readOnly}
-          >
-            {editingTitle ? (
-              <input
-                autoFocus
-                className="title-input"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                onBlur={() => setEditingTitle(false)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') setEditingTitle(false)
-                }}
-                maxLength={120}
-              />
-            ) : (
-              title
-            )}
-          </button>
+          {editingTitle ? (
+            <Input
+              autoFocus
+              className="title-input input sm"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              onBlur={() => setEditingTitle(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') setEditingTitle(false)
+                if (e.key === 'Escape') setEditingTitle(false)
+              }}
+              maxLength={120}
+              aria-label="Scene title"
+            />
+          ) : (
+            <button
+              className="scene-title"
+              onClick={() => !readOnly && setEditingTitle(true)}
+              title="Rename scene"
+              disabled={readOnly}
+            >
+              {title}
+            </button>
+          )}
           <span className={`save-status ${status}`} title={error || statusLabel}>
             {status === 'saving' ? <span className="spinner" /> : <span className="dot" />}
             {statusLabel}
@@ -1332,24 +1335,24 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             </span>
           )}
           <button
-            className="icon-button"
+            className="ghost"
             title="Documentation (?)"
             aria-label="Documentation"
             onClick={() => setDocsOpen(true)}
           >
-            <Icon name="keyboard" />
+            <Icon name="keyboard" /> <span className="hide-small">Docs</span>
           </button>
           <button
-            className="icon-button"
+            className="ghost"
             title="Command palette (Cmd/Ctrl+K)"
             aria-label="Command palette"
             onClick={() => setPaletteOpen(true)}
           >
-            <Icon name="search" />
+            <Icon name="search" /> <span className="hide-small">Search</span>
           </button>
           {!token && (
-            <button className="icon-button" title="Menu" onClick={() => setMenuOpen((v) => !v)} aria-label="Menu">
-              <Icon name="menu" />
+            <button className="ghost" title="Menu" onClick={() => setMenuOpen((v) => !v)} aria-label="Menu">
+              <Icon name="menu" /> <span className="hide-small">Menu</span>
             </button>
           )}
         </div>

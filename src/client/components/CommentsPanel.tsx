@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Comment, Session } from '../../shared/types'
 import { api } from '../api'
 import { Icon } from './Icon'
+import { Textarea } from './Input'
 
 export function CommentsPanel({
   sceneId,
@@ -126,7 +127,7 @@ export function CommentsPanel({
       {error && <p className="error small">{error}</p>}
       {!readOnly && (
         <form className="comment-form" onSubmit={submit}>
-          <textarea
+          <Textarea
             value={body}
             onChange={(e) => setBody(e.target.value)}
             placeholder="Add a comment at the cursor…"

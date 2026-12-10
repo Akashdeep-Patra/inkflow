@@ -10,6 +10,7 @@ import { Select, type SelectOption } from './Select'
 import { CommandPalette, type Command } from './CommandPalette'
 import { saveHandle, getSavedHandle } from '../storage/fileSystem'
 import { Menu } from './Menu'
+import { Input } from './Input'
 
 type View =
   | { kind: 'all' }
@@ -297,7 +298,7 @@ export function Dashboard({
           )}
           {creatingWorkspace && (
             <form className="new-collection" onSubmit={(e) => void createWorkspace(e)}>
-              <input autoFocus value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} placeholder="Workspace name" maxLength={60} />
+              <Input autoFocus value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} placeholder="Workspace name" maxLength={60} />
               <button disabled={busy || !workspaceName.trim()}>Add</button>
             </form>
           )}
@@ -323,7 +324,7 @@ export function Dashboard({
           </div>
           {creatingCollection && (
             <form className="new-collection" onSubmit={(e) => void createCollection(e)}>
-              <input autoFocus value={collectionName} onChange={(e) => setCollectionName(e.target.value)} placeholder="Collection name" maxLength={60} />
+              <Input autoFocus value={collectionName} onChange={(e) => setCollectionName(e.target.value)} placeholder="Collection name" maxLength={60} />
               <button disabled={busy || !collectionName.trim()}>Add</button>
             </form>
           )}
@@ -333,7 +334,7 @@ export function Dashboard({
               <div key={collection.id} className={`collection-row ${view.kind === 'collection' && view.id === collection.id ? 'active' : ''}`}>
                 {renamingCollection?.id === collection.id ? (
                   <form className="rename-form inline" onSubmit={(e) => { e.preventDefault(); void renameCollection(collection.id, renamingCollection.name) }}>
-                    <input autoFocus value={renamingCollection.name} onChange={(e) => setRenamingCollection({ id: collection.id, name: e.target.value })} maxLength={60} />
+                    <Input autoFocus value={renamingCollection.name} onChange={(e) => setRenamingCollection({ id: collection.id, name: e.target.value })} maxLength={60} />
                     <button disabled={busy || !renamingCollection.name.trim()}>Save</button>
                     <button type="button" className="ghost tiny" onClick={() => setRenamingCollection(null)}>Cancel</button>
                   </form>
@@ -415,7 +416,7 @@ export function Dashboard({
                 </button>
                 <label className="search-box" data-tour="search">
                   <Icon name="search" size={16} />
-                  <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search scenes" />
+                  <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search scenes" />
                 </label>
                 {canEdit(data.workspace.role) && (
                   <button className="primary" data-tour="new-scene" onClick={() => void createScene()} disabled={busy}>
@@ -534,7 +535,7 @@ export function Dashboard({
                           })
                         }}
                       >
-                        <input autoFocus value={renaming.title} onChange={(e) => setRenaming({ id: scene.id, title: e.target.value })} maxLength={120} />
+                        <Input autoFocus value={renaming.title} onChange={(e) => setRenaming({ id: scene.id, title: e.target.value })} maxLength={120} />
                         <button disabled={busy}>Save</button>
                       </form>
                     )}
@@ -580,7 +581,7 @@ export function Dashboard({
               <div className="form-grid">
                 <label>
                   <span>Workspace name</span>
-                  <input value={settings.name} onChange={(e) => setSettings((s) => ({ ...s, name: e.target.value }))} maxLength={60} disabled={!isAdmin} />
+                  <Input value={settings.name} onChange={(e) => setSettings((s) => ({ ...s, name: e.target.value }))} maxLength={60} disabled={!isAdmin} />
                 </label>
                 <label>
                   <span>Theme</span>
