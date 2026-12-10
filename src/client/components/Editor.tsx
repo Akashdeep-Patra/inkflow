@@ -77,6 +77,15 @@ import { EditorSkeleton } from './Skeleton'
 import { CommentsPanel } from './CommentsPanel'
 import { ShareDialog } from './ShareDialog'
 import { Input } from './Input'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from './ui/dialog'
+import { Button } from './ui/button'
 import { Tooltip } from './Tooltip'
 
 type Props = {
@@ -2009,6 +2018,33 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             </button>
           </Tooltip>
           {!readOnly && (
+            <>
+              <Tooltip label="Save selection to shapes library" side="bottom">
+                <IconButton
+                  variant="ghost"
+                  size="md"
+                  onClick={openSaveDialog}
+                  title="Save selection to shapes library"
+                  aria-label="Save to library"
+                >
+                  <Icon name="library" size={18} />
+                </IconButton>
+              </Tooltip>
+              <Tooltip label="Open shapes library" side="bottom">
+                <IconButton
+                  variant={panel === 'library' ? 'default' : 'ghost'}
+                  size="md"
+                  onClick={() => setPanel(panel === 'library' ? 'none' : 'library')}
+                  title="Open shapes library"
+                  aria-label="Shapes library"
+                  aria-pressed={panel === 'library'}
+                >
+                  <Icon name="folder" size={18} />
+                </IconButton>
+              </Tooltip>
+            </>
+          )}
+          {!readOnly && (
             <Tooltip label="Share scene" side="bottom">
               <button className="inline-flex h-9 shrink-0 items-center justify-center gap-[7px] rounded-md bg-accent px-3.5 text-[13px] font-medium whitespace-nowrap text-white shadow-sm transition-colors hover:bg-accent-strong disabled:pointer-events-none disabled:opacity-50" onClick={() => runAction('share')} title="Share scene" aria-label="Share scene">
                 <Share2 size={18} />
@@ -2825,37 +2861,46 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         </div>
       )}
 
-      {savePrompt && (
-        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-5 dark:bg-black/60" role="dialog" aria-modal="true" aria-label="Save to shapes library" onClick={() => setSavePrompt(null)}>
+      <Dialog
+        open={!!savePrompt}
+        onOpenChange={(open) => {
+          if (!open) setSavePrompt(null)
+        }}
+      >
+        <DialogContent className="max-w-[420px]">
           <form
-            className="max-h-[calc(100vh-60px)] w-[min(560px,100%)] overflow-y-auto rounded-2xl border border-line bg-paper p-[22px] shadow-[0_30px_80px_-30px_rgba(10,10,20,0.5)] [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[17px] [&_h3]:my-3.5 [&_h3]:mb-[7px] [&_h3]:text-xs [&_h3]:text-muted max-w-[420px] [&_input]:my-1 [&_input]:mb-4"
-            onClick={(event) => event.stopPropagation()}
             onSubmit={(event) => {
               event.preventDefault()
               void confirmSave()
             }}
           >
-            <h2>Save to shapes library</h2>
-            <p className="text-muted text-xs">
-              The selected shapes become a shape pack. Add it to any scene from the shapes library.
-            </p>
-            <Input
-              autoFocus
-              value={savePrompt.name}
-              onChange={(event) => setSavePrompt({ name: event.target.value })}
-              maxLength={60}
-              aria-label="Shape pack name"
-              placeholder="Shape pack name"
-            />
-            <div className="mt-[18px] flex justify-end gap-2">
-              <button type="button" className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setSavePrompt(null)}>Cancel</button>
-              <button type="submit" className="inline-flex h-9 shrink-0 items-center justify-center gap-[7px] rounded-md bg-accent px-3.5 text-[13px] font-medium whitespace-nowrap text-white shadow-sm transition-colors hover:bg-accent-strong disabled:pointer-events-none disabled:opacity-50">
-                Save {selected.length} shape{selected.length === 1 ? '' : 's'}
-              </button>
+            <DialogHeader>
+              <DialogTitle>Save to shapes library</DialogTitle>
+              <DialogDescription>
+                The selected shapes become a shape pack. Add it to any scene from the shapes library.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="mt-4">
+              <Input
+                autoFocus
+                value={savePrompt?.name ?? ''}
+                onChange={(event) => setSavePrompt({ name: event.target.value })}
+                maxLength={60}
+                aria-label="Shape pack name"
+                placeholder="Shape pack name"
+              />
             </div>
+            <DialogFooter className="mt-5">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setSavePrompt(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" size="sm">
+                Save {selected.length} shape{selected.length === 1 ? '' : 's'}
+              </Button>
+            </DialogFooter>
           </form>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
       {embedDraft && (
         <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-5 dark:bg-black/60" role="dialog" aria-modal="true" aria-label="Embed a web page" onClick={() => setEmbedDraft(null)}>
