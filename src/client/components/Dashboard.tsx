@@ -190,10 +190,7 @@ export function Dashboard({
       <aside className="sidebar">
         <div className="brand">
           <span className="brand-mark">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 3l9 5.5-9 5.5-9-5.5L12 3z" />
-              <path d="M3 14l9 5.5L21 14" />
-            </svg>
+            <img src="/icons/icon-32.png" alt="Inkflow" width="26" height="26" style={{ borderRadius: '50%' }} />
           </span>
           <span className="brand-name">Inkflow</span>
           <button

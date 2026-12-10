@@ -1268,6 +1268,9 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   return (
     <div className={`editor theme-${theme}`} data-testid="editor">
       <header className="editor-top">
+        <span className="brand-mark" style={{ marginRight: 6 }}>
+          <img src="/icons/icon-32.png" alt="Inkflow" width="22" height="22" style={{ borderRadius: '50%' }} />
+        </span>
         <span className="brand-name" style={{ fontWeight: 600, marginRight: 8 }}>Inkflow</span>
         <button
           className="icon-button"
