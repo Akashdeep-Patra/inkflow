@@ -1,0 +1,659 @@
+import { useMemo, useState } from 'react'
+import type { SceneMeta, Session, WorkspaceData } from '../../shared/types'
+import { api, setWorkspace } from '../api'
+import { Icon } from './Icon'
+
+type View =
+  | { kind: 'all' }
+  | { kind: 'favorites' }
+  | { kind: 'collection'; id: string }
+  | { kind: 'team' }
+  | { kind: 'settings' }
+  | { kind: 'api' }
+
+export function Dashboard({
+  session,
+  data,
+  onOpenScene,
+  onRefresh,
+  onWorkspaceChange,
+}: {
+  session: Session
+  data: WorkspaceData
+  onOpenScene: (id: string) => void
+  onRefresh: () => Promise<void> | void
+  onWorkspaceChange: (id: string) => void
+}) {
+  const [view, setView] = useState<View>({ kind: 'all' })
+  const [query, setQuery] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [creatingCollection, setCreatingCollection] = useState(false)
+  const [collectionName, setCollectionName] = useState('')
+  const [sceneMenu, setSceneMenu] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
+  const [inviteEmail, setInviteEmail] = useState('')
+  const [inviteRole, setInviteRole] = useState('member')
+  const [apiKeys, setApiKeys] = useState<Array<{ id: string; name: string; prefix: string; secret?: string }>>([])
+  const [newKeyName, setNewKeyName] = useState('My key')
+  const [logs, setLogs] = useState<Array<{ id: string; actorName: string; action: string; target: string; createdAt: number }>>([])
+  const [settings, setSettings] = useState({
+    name: data.workspace.name,
+    theme: data.settings.theme,
+    grid: data.settings.gridSize,
+    aiModel: data.settings.aiModel,
+    byok: '',
+    aiEnabled: data.settings.aiEnabled,
+  })
+  const [settingsLoaded, setSettingsLoaded] = useState(false)
+
+  const flash = (message: string) => {
+    setNotice(message)
+    window.setTimeout(() => setNotice(''), 2600)
+  }
+
+  const run = async (action: () => Promise<unknown>, message?: string) => {
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+      await onRefresh()
+      if (message) flash(message)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const scenes = useMemo(() => {
+    const term = query.trim().toLowerCase()
+    return data.scenes
+      .filter((scene) => {
+        if (view.kind === 'favorites' && !scene.favorite) return false
+        if (view.kind === 'collection' && scene.collectionId !== view.id) return false
+        if (term && !scene.title.toLowerCase().includes(term)) return false
+        return true
+      })
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+  }, [data.scenes, query, view])
+
+  const activeCollection = view.kind === 'collection' ? data.collections.find((c) => c.id === view.id) : null
+  const heading =
+    view.kind === 'favorites' ? 'Favorites' : view.kind === 'collection' ? activeCollection?.name ?? 'Collection' : 'All scenes'
+
+  async function createScene() {
+    await run(async () => {
+      const collectionId = view.kind === 'collection' ? view.id : null
+      const result = await api.createScene({ title: 'Untitled', collectionId })
+      onOpenScene(result.scene.id)
+    })
+  }
+
+  async function createCollection(event: React.FormEvent) {
+    event.preventDefault()
+    if (!collectionName.trim()) return
+    await run(async () => {
+      await api.createCollection(collectionName.trim())
+      setCollectionName('')
+      setCreatingCollection(false)
+    }, 'Collection created.')
+  }
+
+  async function toggleFavorite(scene: SceneMeta) {
+    await run(async () => {
+      await api.updateScene(scene.id, { favorite: !scene.favorite })
+    })
+  }
+
+  async function openTeam() {
+    setView({ kind: 'team' })
+    await run(async () => {
+      const [members] = await Promise.all([api.workspace(), api.logs().then((r) => setLogs(r.logs))])
+      if (members) setLogs((current) => current)
+    })
+  }
+
+  async function loadApiKeys() {
+    setView({ kind: 'api' })
+    try {
+      const [keys, logData] = await Promise.all([api.apiKeys(), api.logs()])
+      setApiKeys(keys.keys)
+      setLogs(logData.logs)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load API keys.')
+    }
+  }
+
+  function openSettings() {
+    setSettings({
+      name: data.workspace.name,
+      theme: data.settings.theme,
+      grid: data.settings.gridSize,
+      aiModel: data.settings.aiModel,
+      byok: '',
+      aiEnabled: data.settings.aiEnabled,
+    })
+    setSettingsLoaded(true)
+    setView({ kind: 'settings' })
+  }
+
+  async function saveSettings() {
+    await run(async () => {
+      await api.updateWorkspace({
+        name: settings.name,
+        theme: settings.theme,
+        gridSize: settings.grid,
+        aiModel: settings.aiModel,
+        aiEnabled: settings.aiEnabled,
+        ...(settings.byok ? { byokKey: settings.byok } : {}),
+      })
+      setSettings((s) => ({ ...s, byok: '' }))
+    }, 'Settings saved.')
+  }
+
+  const isAdmin = data.workspace.role === 'owner' || data.workspace.role === 'admin'
+
+  return (
+    <div className="dashboard">
+      <aside className="sidebar">
+        <div className="brand">
+          <span className="brand-mark">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 3l9 5.5-9 5.5-9-5.5L12 3z" />
+              <path d="M3 14l9 5.5L21 14" />
+            </svg>
+          </span>
+          <span className="brand-name">Excalidraw<em>+</em></span>
+        </div>
+
+        <label className="workspace-select">
+          <span className="muted tiny">Workspace</span>
+          <select
+            value={data.workspace.id}
+            onChange={(e) => {
+              setWorkspace(e.target.value === data.workspace.id ? null : e.target.value)
+              onWorkspaceChange(e.target.value)
+            }}
+          >
+            {data.workspaces.map((workspace) => (
+              <option key={workspace.id} value={workspace.id}>
+                {workspace.name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <nav className="side-nav">
+          <button className={view.kind === 'all' ? 'active' : ''} onClick={() => setView({ kind: 'all' })}>
+            <Icon name="grid" /> All scenes <span className="count">{data.scenes.length}</span>
+          </button>
+          <button className={view.kind === 'favorites' ? 'active' : ''} onClick={() => setView({ kind: 'favorites' })}>
+            <Icon name="star" /> Favorites <span className="count">{data.scenes.filter((s) => s.favorite).length}</span>
+          </button>
+        </nav>
+
+        <div className="side-section">
+          <div className="side-section-head">
+            <span>Collections</span>
+            {isAdmin && (
+              <button className="icon-button tiny" title="New collection" onClick={() => setCreatingCollection((v) => !v)}>
+                <Icon name="plus" size={14} />
+              </button>
+            )}
+          </div>
+          {creatingCollection && (
+            <form className="new-collection" onSubmit={(e) => void createCollection(e)}>
+              <input autoFocus value={collectionName} onChange={(e) => setCollectionName(e.target.value)} placeholder="Collection name" maxLength={60} />
+              <button disabled={busy || !collectionName.trim()}>Add</button>
+            </form>
+          )}
+          <div className="collection-list">
+            {data.collections.length === 0 && <p className="muted tiny">No collections yet.</p>}
+            {data.collections.map((collection) => (
+              <div key={collection.id} className={`collection-row ${view.kind === 'collection' && view.id === collection.id ? 'active' : ''}`}>
+                <button className="collection-name" onClick={() => setView({ kind: 'collection', id: collection.id })}>
+                  <Icon name="folder" size={15} /> {collection.name}
+                  <span className="count">{collection.sceneCount}</span>
+                </button>
+                {isAdmin && (
+                  <button
+                    className="icon-button tiny"
+                    title="Delete collection"
+                    onClick={() => {
+                      if (!confirm(`Delete collection “${collection.name}”? Scenes stay in All scenes.`)) return
+                      void run(async () => {
+                        await api.deleteCollection(collection.id)
+                        if (view.kind === 'collection' && view.id === collection.id) setView({ kind: 'all' })
+                      }, 'Collection deleted.')
+                    }}
+                  >
+                    <Icon name="trash" size={13} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="side-bottom">
+          <button className={view.kind === 'team' ? 'active' : ''} onClick={() => void openTeam()}>
+            <Icon name="team" /> Team
+          </button>
+          <button className={view.kind === 'api' ? 'active' : ''} onClick={() => void loadApiKeys()}>
+            <Icon name="code" /> Developer
+          </button>
+          <button className={view.kind === 'settings' ? 'active' : ''} onClick={openSettings}>
+            <Icon name="settings" /> Settings
+          </button>
+        </div>
+
+        <div className="account-box">
+          <span className="avatar">{session.user?.name?.slice(0, 1).toUpperCase() || 'Y'}</span>
+          <div>
+            <strong>{session.user?.name || 'Local preview'}</strong>
+            <span className="muted tiny">{session.user?.email || (session.mode === 'local' ? 'Local preview' : 'Signed in')}</span>
+          </div>
+          {session.mode === 'freebuff' ? (
+            <form method="post" action="/auth/freebuff/signout">
+              <button className="ghost tiny" title="Sign out">Sign out</button>
+            </form>
+          ) : (
+            <span className="badge">Local</span>
+          )}
+        </div>
+      </aside>
+
+      <main className="dash-main">
+        {(view.kind === 'all' || view.kind === 'favorites' || view.kind === 'collection') && (
+          <>
+            <header className="dash-head">
+              <div>
+                <h1>{heading}</h1>
+                <p className="muted small">{scenes.length} scene{scenes.length === 1 ? '' : 's'} · saved to the cloud</p>
+              </div>
+              <div className="dash-actions">
+                <label className="search-box">
+                  <Icon name="search" size={16} />
+                  <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search scenes" />
+                </label>
+                {canEdit(data.workspace.role) && (
+                  <button className="primary" onClick={() => void createScene()} disabled={busy}>
+                    <Icon name="plus" /> New scene
+                  </button>
+                )}
+              </div>
+            </header>
+
+            {error && <p role="alert" className="error">{error}</p>}
+            {notice && <div className="toast inline">{notice}</div>}
+
+            {scenes.length === 0 ? (
+              <div className="empty-state">
+                <span className="empty-illustration">
+                  <Icon name="flow" size={40} />
+                </span>
+                <h2>{query ? 'No scenes match your search' : 'Draw your first idea'}</h2>
+                <p className="muted">Create a scene, add shapes and share the link with your team.</p>
+                {canEdit(data.workspace.role) && (
+                  <button className="primary" onClick={() => void createScene()}><Icon name="plus" /> New scene</button>
+                )}
+              </div>
+            ) : (
+              <div className="scene-grid">
+                {scenes.map((scene) => (
+                  <article key={scene.id} className="scene-card">
+                    <button className="scene-thumb" onClick={() => onOpenScene(scene.id)} title={`Open ${scene.title}`}>
+                      {scene.thumbnail ? (
+                        <img src={scene.thumbnail} alt="" />
+                      ) : (
+                        <span className="thumb-placeholder"><Icon name="flow" size={28} /></span>
+                      )}
+                    </button>
+                    <div className="scene-info">
+                      <div className="scene-name-row">
+                        <button className="scene-name" onClick={() => onOpenScene(scene.id)}>{scene.title}</button>
+                        <button
+                          className={`icon-button tiny star ${scene.favorite ? 'on' : ''}`}
+                          title={scene.favorite ? 'Remove favorite' : 'Add favorite'}
+                          onClick={() => void toggleFavorite(scene)}
+                        >
+                          <Icon name="star" size={15} />
+                        </button>
+                        <div className="card-menu-wrap">
+                          <button className="icon-button tiny" title="Scene actions" onClick={() => setSceneMenu(sceneMenu === scene.id ? null : scene.id)}>
+                            <Icon name="dots" size={16} />
+                          </button>
+                          {sceneMenu === scene.id && (
+                            <div className="card-menu" onMouseLeave={() => setSceneMenu(null)}>
+                              <button onClick={() => { onOpenScene(scene.id); setSceneMenu(null) }}><Icon name="edit" size={14} /> Open</button>
+                              <button onClick={() => { setRenaming({ id: scene.id, title: scene.title }); setSceneMenu(null) }}>
+                                <Icon name="text" size={14} /> Rename
+                              </button>
+                              <button onClick={() => { void run(async () => { await api.duplicateScene(scene.id) }, 'Scene duplicated.'); setSceneMenu(null) }}>
+                                <Icon name="copy" size={14} /> Duplicate
+                              </button>
+                              {scene.collectionId && (
+                                <button onClick={() => { void run(async () => { await api.updateScene(scene.id, { collectionId: null }) }, 'Moved to All scenes.'); setSceneMenu(null) }}>
+                                  <Icon name="folder" size={14} /> Remove from collection
+                                </button>
+                              )}
+                              {data.collections.length > 0 && (
+                                <>
+                                  <div className="menu-sep" />
+                                  {data.collections.filter((c) => c.id !== scene.collectionId).map((collection) => (
+                                    <button key={collection.id} onClick={() => { void run(async () => { await api.updateScene(scene.id, { collectionId: collection.id }) }); setSceneMenu(null) }}>
+                                      <Icon name="folder" size={14} /> Move to {collection.name}
+                                    </button>
+                                  ))}
+                                </>
+                              )}
+                              <div className="menu-sep" />
+                              <button className="danger" onClick={() => {
+                                if (!confirm(`Delete “${scene.title}”?`)) return
+                                void run(async () => { await api.deleteScene(scene.id) }, 'Scene deleted.')
+                                setSceneMenu(null)
+                              }}>
+                                <Icon name="trash" size={14} /> Delete
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="scene-meta">
+                        <span>{scene.elementCount} elements</span>
+                        <span>·</span>
+                        <span>{relativeTime(scene.updatedAt)}</span>
+                        {scene.shared && <span className="mini-badge"><Icon name="link" size={11} /> shared</span>}
+                      </div>
+                    </div>
+                    {renaming?.id === scene.id && (
+                      <form
+                        className="rename-form"
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          const value = renaming.title.trim()
+                          if (!value) return
+                          void run(async () => {
+                            await api.updateScene(scene.id, { title: value })
+                            setRenaming(null)
+                          })
+                        }}
+                      >
+                        <input autoFocus value={renaming.title} onChange={(e) => setRenaming({ id: scene.id, title: e.target.value })} maxLength={120} />
+                        <button disabled={busy}>Save</button>
+                      </form>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+
+        {view.kind === 'team' && (
+          <section className="dash-page">
+            <header className="dash-head">
+              <div>
+                <h1>Team</h1>
+                <p className="muted small">Manage people and access for {data.workspace.name}.</p>
+              </div>
+              <span className="badge">{data.workspace.role}</span>
+            </header>
+            {error && <p className="error">{error}</p>}
+            {notice && <div className="toast inline">{notice}</div>}
+            <div className="panel-grid">
+              <div className="panel">
+                <h2>Members <span className="count">{data.members.length}</span></h2>
+                <ul className="member-list">
+                  {data.members.map((member) => (
+                    <li key={member.sub}>
+                      <span className="avatar">{(member.name || member.email || '?').slice(0, 1).toUpperCase()}</span>
+                      <div className="member-info">
+                        <strong>{member.name}</strong>
+                        <span className="muted tiny">{member.email || 'no email'}</span>
+                      </div>
+                      <span className={`role-badge ${member.role}`}>{member.role}</span>
+                      {isAdmin && member.role !== 'owner' && member.sub !== session.user?.sub && (
+                        <button className="icon-button tiny danger" title="Remove member" onClick={() => {
+                          if (!confirm(`Remove ${member.name}?`)) return
+                          void run(async () => { await api.removeMember(member.sub) }, 'Member removed.')
+                        }}>
+                          <Icon name="x" size={14} />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="panel">
+                <h2>Invite people</h2>
+                {isAdmin ? (
+                  <form className="invite-form" onSubmit={(e) => {
+                    e.preventDefault()
+                    if (!inviteEmail.trim()) return
+                    void run(async () => {
+                      await api.invite(inviteEmail.trim(), inviteRole)
+                      setInviteEmail('')
+                    }, 'Invite created. Copy the link and send it.')
+                  }}>
+                    <input type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="name@company.com" required />
+                    <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value)}>
+                      <option value="member">Can edit</option>
+                      <option value="viewer">View only</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                    <button className="primary" disabled={busy}>Invite</button>
+                  </form>
+                ) : (
+                  <p className="muted small">Only admins can invite people.</p>
+                )}
+                <h3>Pending invites</h3>
+                {data.invites.length === 0 && <p className="muted small">No pending invites.</p>}
+                <ul className="invite-list">
+                  {data.invites.map((invite) => (
+                    <li key={invite.id}>
+                      <div>
+                        <strong>{invite.email}</strong>
+                        <span className="muted tiny">{invite.role} · {relativeTime(invite.createdAt)}</span>
+                      </div>
+                      <button className="ghost tiny" onClick={() => {
+                        void navigator.clipboard?.writeText(`${location.origin}/join/${invite.code}`)
+                        flash('Invite link copied.')
+                      }}>
+                        <Icon name="link" size={13} /> Copy link
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+            <div className="panel">
+              <h2>Activity</h2>
+              <ul className="log-list">
+                {logs.length === 0 && <p className="muted small">No activity yet.</p>}
+                {logs.map((log) => (
+                  <li key={log.id}>
+                    <span>{log.actorName}</span> {log.action} <strong>{log.target}</strong>
+                    <time>{relativeTime(log.createdAt)}</time>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+        )}
+
+        {view.kind === 'settings' && settingsLoaded && (
+          <section className="dash-page">
+            <header className="dash-head">
+              <div>
+                <h1>Settings</h1>
+                <p className="muted small">Workspace preferences, AI and security.</p>
+              </div>
+            </header>
+            {error && <p className="error">{error}</p>}
+            {notice && <div className="toast inline">{notice}</div>}
+            <div className="panel">
+              <h2>General</h2>
+              <div className="form-grid">
+                <label>
+                  <span>Workspace name</span>
+                  <input value={settings.name} onChange={(e) => setSettings((s) => ({ ...s, name: e.target.value }))} maxLength={60} disabled={!isAdmin} />
+                </label>
+                <label>
+                  <span>Theme</span>
+                  <select value={settings.theme} onChange={(e) => setSettings((s) => ({ ...s, theme: e.target.value as 'light' | 'dark' }))}>
+                    <option value="light">Light</option>
+                    <option value="dark">Dark</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Default grid</span>
+                  <select value={settings.grid ?? ''} onChange={(e) => setSettings((s) => ({ ...s, grid: e.target.value ? Number(e.target.value) : null }))}>
+                    <option value="">No grid</option>
+                    <option value="10">10 px</option>
+                    <option value="20">20 px</option>
+                    <option value="40">40 px</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div className="panel">
+              <h2>AI</h2>
+              <div className="form-grid">
+                <label>
+                  <span>Model</span>
+                  <input value={settings.aiModel} onChange={(e) => setSettings((s) => ({ ...s, aiModel: e.target.value }))} />
+                </label>
+                <label className="checkbox-label">
+                  <input type="checkbox" checked={settings.aiEnabled} onChange={(e) => setSettings((s) => ({ ...s, aiEnabled: e.target.checked }))} />
+                  <span>AI features enabled for this workspace</span>
+                </label>
+                <label>
+                  <span>Your own API key (BYOK)</span>
+                  <input type="password" value={settings.byok} onChange={(e) => setSettings((s) => ({ ...s, byok: e.target.value }))} placeholder={data.settings.byokSet ? 'A key is set — enter a new one to replace it' : 'Paste a key'} autoComplete="off" />
+                </label>
+              </div>
+              <p className="muted small">With BYOK the daily limit is removed. The key is stored with the workspace settings.</p>
+            </div>
+            <div className="panel">
+              <h2>Security</h2>
+              <p className="muted small">Every scene is private by default. Share links can be revoked at any time. Cloud data is encrypted in transit and scoped to your workspace.</p>
+              <div className="lock-grid">
+                <span><Icon name="lock" size={15} /> Private workspace</span>
+                <span><Icon name="link" size={15} /> Revocable share links</span>
+                <span><Icon name="cloud" size={15} /> Autosave to cloud</span>
+                <span><Icon name="team" size={15} /> Role-based access</span>
+              </div>
+            </div>
+            <div className="modal-actions">
+              <button className="primary" onClick={() => void saveSettings()} disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>
+            </div>
+          </section>
+        )}
+
+        {view.kind === 'api' && (
+          <section className="dash-page">
+            <header className="dash-head">
+              <div>
+                <h1>Developer</h1>
+                <p className="muted small">REST API, API keys and activity logs.</p>
+              </div>
+            </header>
+            {error && <p className="error">{error}</p>}
+            {notice && <div className="toast inline">{notice}</div>}
+            <div className="panel">
+              <h2>API keys</h2>
+              <div className="row gap">
+                <input value={newKeyName} onChange={(e) => setNewKeyName(e.target.value)} placeholder="Key name" />
+                <button className="primary" disabled={busy || !isAdmin} onClick={() => {
+                  void run(async () => {
+                    const result = await api.createApiKey(newKeyName || 'API key')
+                    setApiKeys((keys) => [{ id: result.key.id, name: result.key.name, prefix: result.key.secret.slice(0, 12), secret: result.key.secret }, ...keys])
+                  }, 'Key created. Copy it now — it is shown once.')
+                }}>
+                  <Icon name="key" /> Create key
+                </button>
+              </div>
+              <ul className="key-list">
+                {apiKeys.map((key) => (
+                  <li key={key.id}>
+                    <code>{key.prefix}…</code>
+                    <span>{key.name}</span>
+                    {key.secret && <em className="secret">{key.secret}</em>}
+                    <button className="icon-button tiny danger" title="Delete key" onClick={() => {
+                      void run(async () => {
+                        await api.deleteApiKey(key.id)
+                        setApiKeys((keys) => keys.filter((item) => item.id !== key.id))
+                      }, 'Key deleted.')
+                    }}>
+                      <Icon name="trash" size={14} />
+                    </button>
+                  </li>
+                ))}
+                {apiKeys.length === 0 && <p className="muted small">No keys yet.</p>}
+              </ul>
+            </div>
+            <div className="panel">
+              <h2>REST API</h2>
+              <p className="muted small">Base URL: <code>https://api.excalidraw.com/api/v1</code> (this app serves <code>/api/v1</code>). Send <code>Authorization: Bearer &lt;key&gt;</code>.</p>
+              <div className="api-table">
+                {[
+                  ['GET', '/scenes', 'List all scenes'],
+                  ['POST', '/scenes', 'Create a scene'],
+                  ['GET', '/scenes/:id', 'Read a scene with content'],
+                  ['PATCH', '/scenes/:id', 'Update title, content or collection'],
+                  ['GET', '/scenes/:id/content', 'Read only the drawing'],
+                  ['PUT', '/scenes/:id/content', 'Replace the drawing'],
+                  ['POST', '/scenes/:id/link', 'Create a share link'],
+                  ['DELETE', '/scenes/:id', 'Delete a scene'],
+                  ['GET/POST', '/collections', 'List or create collections'],
+                  ['GET', '/users', 'List workspace members'],
+                  ['GET', '/logs', 'Workspace audit log'],
+                  ['GET', '/workspace', 'Workspace details and settings'],
+                ].map(([method, path, description]) => (
+                  <div key={path + method} className="api-row">
+                    <span className={`method ${method.split('/')[0]}`}>{method}</span>
+                    <code>{path}</code>
+                    <span className="muted small">{description}</span>
+                  </div>
+                ))}
+              </div>
+              <pre className="code-preview">{`curl -H "Authorization: Bearer $KEY" \\
+  ${location.origin}/api/v1/scenes`}</pre>
+            </div>
+            <div className="panel">
+              <h2>Activity log</h2>
+              <ul className="log-list">
+                {logs.map((log) => (
+                  <li key={log.id}>
+                    <span>{log.actorName}</span> {log.action} <strong>{log.target}</strong>
+                    <time>{new Date(log.createdAt).toLocaleString()}</time>
+                  </li>
+                ))}
+                {logs.length === 0 && <p className="muted small">No activity yet.</p>}
+              </ul>
+            </div>
+          </section>
+        )}
+      </main>
+    </div>
+  )
+}
+
+function canEdit(role: string) {
+  return role === 'owner' || role === 'admin' || role === 'member'
+}
+
+function relativeTime(timestamp: number) {
+  const diff = Date.now() - timestamp
+  const minute = 60_000
+  const hour = 60 * minute
+  const day = 24 * hour
+  if (diff < minute) return 'just now'
+  if (diff < hour) return `${Math.floor(diff / minute)}m ago`
+  if (diff < day) return `${Math.floor(diff / hour)}h ago`
+  if (diff < day * 7) return `${Math.floor(diff / day)}d ago`
+  return new Date(timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
