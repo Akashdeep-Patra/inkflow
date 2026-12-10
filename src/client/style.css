@@ -1003,10 +1003,10 @@ a.large {
   overflow: hidden;
 }
 .editor.theme-dark {
-  --ink: #e9e9ed;
-  --muted: #9a9aa5;
-  --line: #2c2c31;
-  --paper: #1e1e22;
+  --ink: #f1f1f4;
+  --muted: #b4b4be;
+  --line: #2e2e34;
+  --paper: #1e1e24;
   --surface: #121216;
   background: #121216;
 }
@@ -1043,6 +1043,9 @@ a.large {
 }
 .scene-title:hover {
   background: rgba(0, 0, 0, 0.04);
+}
+.theme-dark .scene-title:hover {
+  background: rgba(255, 255, 255, 0.06);
 }
 .title-input {
   border: 1px solid var(--accent);

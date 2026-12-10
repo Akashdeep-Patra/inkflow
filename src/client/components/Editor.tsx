@@ -141,9 +141,11 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const [tool, setTool] = useState<Tool>('select')
   const [view, setView] = useState<View>({ scrollX: 0, scrollY: 0, zoom: 1 })
   const [style, setStyle] = useState(DEFAULT_STATE)
-  const [theme, setTheme] = useState<Theme>(
-    (localStorage.getItem('excalidraw.theme') as Theme) || 'light',
-  )
+  const [theme, setTheme] = useState<Theme>(() => {
+    const stored = localStorage.getItem('excalidraw.theme') as Theme | null
+    if (stored === 'dark' || stored === 'light') return stored
+    return document.documentElement.classList.contains('theme-dark') ? 'dark' : 'light'
+  })
   useEffect(() => {
     document.documentElement.classList.toggle('theme-dark', theme === 'dark')
   }, [theme])
@@ -231,7 +233,6 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           setVersion(data.scene.version)
           const app = data.scene.content.appState
           if (app.viewBackgroundColor) setStyle((s) => ({ ...s, viewBackgroundColor: app.viewBackgroundColor! }))
-          if (app.theme) setTheme(app.theme)
           if (app.gridSize !== undefined) setGrid(app.gridSize ?? null)
           setStatus('saved')
         } else {
@@ -250,7 +251,6 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           if (app && typeof app === 'object') {
             setStyle((s) => ({ ...s, ...app, ...(app.theme ? {} : {}) }) as typeof DEFAULT_STATE)
             if (app.viewBackgroundColor) setStyle((s) => ({ ...s, viewBackgroundColor: app.viewBackgroundColor as string }))
-            if (app.theme) setTheme(app.theme)
             if (app.gridSize !== undefined) setGrid(app.gridSize)
           }
           setStatus('saved')
