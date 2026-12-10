@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { Session } from '@/shared/types'
 import { EditorSkeleton } from '@/client/components/Skeleton'
-import { DesktopOnly } from '@/client/components/DesktopOnly'
+import { DesktopOnly, isPhoneOrTablet } from '@/client/components/DesktopOnly'
 
 const Editor = lazy(() =>
   import('@/client/components/Editor').then((m) => ({ default: m.Editor })),
@@ -20,10 +20,7 @@ function ShareRoute() {
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
 
-  const isDesktop =
-    typeof window !== 'undefined' &&
-    window.innerWidth >= 1024 &&
-    !/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+  const isDesktop = typeof window !== 'undefined' && !isPhoneOrTablet()
 
   if (!mounted) return <EditorSkeleton />
 

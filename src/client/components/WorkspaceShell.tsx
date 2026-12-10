@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { Session, WorkspaceData } from '../../shared/types'
 import { api, setWorkspace } from '../api'
 import { DashboardSkeleton } from './Skeleton'
-import { DesktopOnly } from './DesktopOnly'
+import { DesktopOnly, isPhoneOrTablet } from './DesktopOnly'
 
 /**
  * Loads the workspace once for every dashboard route, applies the desktop
@@ -25,6 +25,14 @@ export function WorkspaceGate({
   const [error, setError] = useState('')
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
+  // Safety net: if the workspace load never answers (blocked storage,
+  // slow disk), stop the skeleton after a few seconds and show help.
+  const [timedOut, setTimedOut] = useState(false)
+  useEffect(() => {
+    if (data) return
+    const timer = window.setTimeout(() => setTimedOut(true), 6000)
+    return () => window.clearTimeout(timer)
+  }, [data])
 
   const refresh = useCallback(async () => {
     try {
@@ -42,10 +50,7 @@ export function WorkspaceGate({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const isDesktop =
-    typeof window !== 'undefined' &&
-    window.innerWidth >= 1024 &&
-    !/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+  const isDesktop = typeof window !== 'undefined' && !isPhoneOrTablet()
 
   if (!mounted) return skeleton ?? <DashboardSkeleton />
 
@@ -54,6 +59,16 @@ export function WorkspaceGate({
   }
 
   if (!data) {
+    if (timedOut && !error) {
+      return (
+        <div className="grid h-full place-items-center">
+          <p className="text-sm text-destructive" role="alert">Loading took too long. Your saved data is still on this device.</p>
+          <button type="button" className="mt-3 h-9 rounded-lg border border-line bg-card px-4 text-sm shadow-sm" onClick={() => window.location.reload()}>
+            Reload app
+          </button>
+        </div>
+      )
+    }
     if (error) {
       return (
         <div className="grid h-full place-items-center">

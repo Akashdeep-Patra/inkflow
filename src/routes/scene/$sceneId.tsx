@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import type { Session, WorkspaceData } from '@/shared/types'
 import { api, setWorkspace } from '@/client/api'
 import { DashboardSkeleton, EditorSkeleton } from '@/client/components/Skeleton'
-import { DesktopOnly } from '@/client/components/DesktopOnly'
+import { DesktopOnly, isPhoneOrTablet } from '@/client/components/DesktopOnly'
 
 const Editor = lazy(() =>
   import('@/client/components/Editor').then((m) => ({ default: m.Editor })),
@@ -34,10 +34,7 @@ function SceneRoute() {
     }
   }, [])
 
-  const isDesktop =
-    typeof window !== 'undefined' &&
-    window.innerWidth >= 1024 &&
-    !/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+  const isDesktop = typeof window !== 'undefined' && !isPhoneOrTablet()
 
   // The editor loads the scene itself; workspace data is context only.
   // Fetch it lazily so a slow workspace never blocks the canvas. This must
