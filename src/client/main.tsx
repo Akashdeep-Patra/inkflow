@@ -4,6 +4,7 @@ import type { Session, WorkspaceData } from '../shared/types'
 import { api, setWorkspace } from './api'
 import { Dashboard } from './components/Dashboard'
 import { WelcomeTour } from './components/WelcomeTour'
+import { DesktopOnly } from './components/DesktopOnly'
 import { DashboardSkeleton, EditorSkeleton } from './components/Skeleton'
 
 if ('serviceWorker' in navigator) {
@@ -140,6 +141,14 @@ function App() {
 
   const sceneMatch = path.match(/^\/scene\/([0-9a-f-]{36})/)
   const shareMatch = path.match(/^\/s\/([^/]+)/)
+
+  const isDesktop =
+    typeof window !== 'undefined' &&
+    window.innerWidth >= 1024 &&
+    !/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+  if (!isDesktop) {
+    return <DesktopOnly />
+  }
 
   if (!sessionLoaded) {
     return <DashboardSkeleton />
