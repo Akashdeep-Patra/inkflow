@@ -42,6 +42,8 @@ export function Banner({
   useEffect(() => {
     if (!onDismiss) return
     const onKey = (e: KeyboardEvent) => {
+      // Escape is the exempt key: it still closes the banner surface while
+      // the user types elsewhere, matching the shared guard model.
       if (e.key === 'Escape') onDismiss()
     }
     document.addEventListener('keydown', onKey)

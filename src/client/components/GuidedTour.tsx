@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
+import { isWritableElement } from '../lib/keyboard'
 
 export type TourStep = {
   target: string
@@ -51,11 +52,11 @@ export function GuidedTour({
       if (e.key === 'Escape') {
         e.preventDefault()
         onClose()
-      } else if (e.key === 'ArrowRight' || e.key === 'Enter') {
+      } else if (!isWritableElement(e.target) && (e.key === 'ArrowRight' || e.key === 'Enter')) {
         e.preventDefault()
         if (isLast) onClose()
         else setIndex((i) => Math.min(steps.length - 1, i + 1))
-      } else if (e.key === 'ArrowLeft') {
+      } else if (!isWritableElement(e.target) && e.key === 'ArrowLeft') {
         e.preventDefault()
         setIndex((i) => Math.max(0, i - 1))
       }

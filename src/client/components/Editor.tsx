@@ -62,6 +62,7 @@ import {
   type Tool,
 } from '../lib/tools'
 import { Menu } from './Menu'
+import { isWritableElement, overlayOpen, shouldBailCanvasKeys } from '../lib/keyboard'
 import { canvasBackground, cssToken } from '../lib/theme'
 import { useTheme } from '../lib/useTheme'
 import { useBooleanPreference, useStringPreference } from '../lib/hooks'
@@ -344,7 +345,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         e.preventDefault()
         setPaletteOpen((v) => !v)
       }
-      if (e.key === '?' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
+      if (e.key === '?' && !isWritableElement(e.target)) {
         e.preventDefault()
         setDocsOpen(true)
       }
@@ -411,6 +412,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const [docsOpen, setDocsOpen] = useState(false)
   const [presenting, setPresenting] = useState<{ slides: SceneElement[][]; index: number } | null>(null)
   const [editing, setEditing] = useState<{ id: string; value: string } | null>(null)
+  const editingRef = useRef<{ id: string; value: string } | null>(null)
+  editingRef.current = editing
   const [rubber, setRubber] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
   const [laser, setLaser] = useState<Array<{ x: number; y: number }>>([])
   const [laserFading, setLaserFading] = useState(false)
@@ -895,6 +898,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     }
     setEditing(null)
   }, [autoSizeText, commit, editing, pushHistory])
+  const finishTextRef = useRef(finishText)
+  finishTextRef.current = finishText
 
   const onPointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -1362,33 +1367,40 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   // ---- keyboard -----------------------------------------------------------
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      const typing =
-        target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      const editingNow = !!editingRef.current
+      // Excalidraw model: while the user types in a field or a text box is
+      // open, canvas keys bail at the top. Escape is the one key that still
+      // runs, so it can finish the edit. Browser zoom (Ctrl/Cmd + -/=) is
+      // blocked even while typing, so the page never zooms under the field.
+      if ((event.metaKey || event.ctrlKey) && (event.key === '-' || event.key === '=' || event.key === '+')) {
+        if (isWritableElement(event.target) || editingNow) {
+          event.preventDefault()
+          return
+        }
+      }
+      const bail = shouldBailCanvasKeys(event, editingNow)
       if (presenting) {
         if (event.key === 'Escape') setPresenting(null)
-        if (event.key === 'ArrowRight' || event.key === ' ') {
-          event.preventDefault()
-          setPresenting((p) => (p ? { ...p, index: Math.min(p.slides.length - 1, p.index + 1) } : p))
-        }
-        if (event.key === 'ArrowLeft') {
-          setPresenting((p) => (p ? { ...p, index: Math.max(0, p.index - 1) } : p))
+        if (!bail) {
+          if (event.key === 'ArrowRight' || event.key === ' ') {
+            event.preventDefault()
+            setPresenting((p) => (p ? { ...p, index: Math.min(p.slides.length - 1, p.index + 1) } : p))
+          }
+          if (event.key === 'ArrowLeft') {
+            setPresenting((p) => (p ? { ...p, index: Math.max(0, p.index - 1) } : p))
+          }
         }
         return
       }
-      if (event.code === 'Space' && !typing) {
+      if (bail) return
+      if (event.code === 'Space') {
         event.preventDefault()
         spaceRef.current = true
         return
       }
-      if (typing) return
       // A dialog, menu or popover owns the keyboard while it is open. Without
       // this guard a single letter would change the tool behind the overlay.
-      const overlayOpen = !!document.querySelector(
-        '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
-      )
-      if (overlayOpen) return
+      if (overlayOpen()) return
       const mod = event.metaKey || event.ctrlKey
       if (mod && event.key.toLowerCase() === 'z') {
         event.preventDefault()
@@ -1473,6 +1485,13 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         return
       }
       if (event.key === 'Escape') {
+        // Escape inside the text editor only closes the edit. The textarea's
+        // own onKeyDown stops propagation, so reaching here means the edit
+        // is not focused; keep the selection and tool untouched either way.
+        if (editingRef.current) {
+          finishTextRef.current()
+          return
+        }
         setSelected([])
         setTool('select')
         setMenuOpen(false)
@@ -2345,6 +2364,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                 onBlur={finishText}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {
+                    e.preventDefault()
                     setEditing(null)
                   }
                   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) finishText()

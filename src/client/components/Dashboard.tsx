@@ -14,6 +14,7 @@ import { Button } from './ui/button'
 import { IconButton } from './ui/icon-button'
 import { Avatar, AvatarFallback } from './ui/avatar'
 import { CommandPalette, type Command } from './CommandPalette'
+import { isWritableElement } from '../lib/keyboard'
 import { WelcomeTour } from './WelcomeTour'
 import { GuidedTour, type TourStep } from './GuidedTour'
 import { Modal } from './ui/modal'
@@ -98,7 +99,7 @@ export function DashboardLayout() {
         e.preventDefault()
         useShellStore.getState().togglePalette()
       }
-      if (e.key === '?' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {
+      if (e.key === '?' && !isWritableElement(e.target)) {
         e.preventDefault()
         useShellStore.getState().openDocs()
       }
