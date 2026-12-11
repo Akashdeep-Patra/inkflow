@@ -1841,7 +1841,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         trigger={({ onClick, open }) => {
           const Last = TOOL_BY_ID[lastMoreTool]
           return (
-            <div className={`flex items-center gap-0${open ? 'open' : ''}`}>
+            <div className="flex items-center gap-1">
               <Tooltip label={`${Last.label} (${Last.shortcut})`} side="bottom">
                 <Toggle
                   pressed={tool === lastMoreTool}
@@ -1851,20 +1851,22 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                     setMoreOpen(false)
                   }}
                   aria-label={Last.label}
-                  className={`size-8 min-w-8 rounded-md rounded-r-none px-0 text-foreground${tool === lastMoreTool ? ' bg-accent-soft text-accent-strong' : ''}`}
+                  className={`size-8 min-w-8 rounded-md px-0 text-foreground${tool === lastMoreTool ? ' bg-accent-soft text-accent-strong' : ''}`}
                 >
                   <Last.icon size={18} strokeWidth={1.7} />
                 </Toggle>
               </Tooltip>
-              <button
-                className={`grid h-8 w-5 shrink-0 place-items-center rounded-l-none text-muted transition-colors hover:bg-hover${open ? ' bg-accent-soft text-accent' : ''}`}
-                aria-label="More tools"
-                aria-haspopup="menu"
-                aria-expanded={open}
-                onClick={onClick}
-              >
-                <ChevronDown size={13} />
-              </button>
+              <Tooltip label="More tools" side="bottom">
+                <button
+                  className={`grid size-8 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none${open ? ' bg-accent-soft text-accent-strong' : ''}`}
+                  aria-label="More tools"
+                  aria-haspopup="menu"
+                  aria-expanded={open}
+                  onClick={onClick}
+                >
+                  <ChevronDown size={13} />
+                </button>
+              </Tooltip>
             </div>
           )
         }}
