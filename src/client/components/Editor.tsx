@@ -2664,14 +2664,14 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                     {(theme === 'dark' ? DARK_CANVAS_SWATCHES : LIGHT_CANVAS_SWATCHES).map((color) => (
                       <button
                         key={color}
-                        className={`relative size-6 overflow-hidden rounded-md border-[1.5px] border-black/10 transition-shadow hover:ring-2 hover:ring-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none${canvasBg.toLowerCase() === color.toLowerCase() ? 'bg-paper text-foreground shadow-sm' : ''}`}
+                        className={`relative size-6 overflow-hidden rounded-md border-[1.5px] border-black/10 transition-shadow hover:ring-2 hover:ring-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:border-white/20${canvasBg.toLowerCase() === color.toLowerCase() ? ' ring-2 ring-accent ring-offset-2 ring-offset-paper' : ''}`}
                         style={{ background: color }}
                         onClick={() => setStyle((s) => ({ ...s, viewBackgroundColor: color }))}
                         aria-label={`Canvas ${color}`}
                       />
                     ))}
                     <ColorPicker
-                      value={style.viewBackgroundColor}
+                      value={canvasBg}
                       onChange={(color) => setStyle((s) => ({ ...s, viewBackgroundColor: color }))}
                       label="Canvas background color"
                     />
