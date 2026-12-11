@@ -44,6 +44,15 @@ describe('thumbnail contrast', () => {
     expect(light!.strokeColor).toBe('#1e1e1e')
   })
 
+  test('judges a filled shape by its own fill, not the canvas', () => {
+    const blue = { ...shape('#1e1e1e'), backgroundColor: '#a5d8ff' }
+    const [onDark] = contrastElements([blue], '#121212')
+    expect(onDark!.strokeColor).toBe('#1e1e1e')
+    const navy = { ...shape('#e5e5e5'), backgroundColor: '#1e3a8a' }
+    const [onLight] = contrastElements([navy], '#ffffff')
+    expect(onLight!.strokeColor).toBe('#e5e5e5')
+  })
+
   test('keeps colours the user picked', () => {
     const [red] = contrastElements([shape('#e03131')], '#121212')
     expect(red!.strokeColor).toBe('#e03131')

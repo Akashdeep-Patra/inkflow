@@ -91,7 +91,14 @@ export function CommentsPanel({
       <div className="flex items-center justify-between border-b border-line px-3 py-[11px] [&_h2]:text-sm">
         <h2>Comments</h2>
         <div className="flex items-center gap-2">
-          <ToggleGroup type="single" value={filter} onValueChange={(v) => v && setFilter(v as 'open' | 'all')} aria-label="Comment filter" size="sm">
+          <ToggleGroup
+            type="single"
+            value={filter}
+            onValueChange={(v) => v && setFilter(v as 'open' | 'all')}
+            aria-label="Comment filter"
+            size="sm"
+            className="gap-0.5 rounded-md border border-line bg-surface p-0.5 [&_[data-slot=toggle-group-item]]:rounded-[5px] [&_[data-slot=toggle-group-item][data-state=on]]:bg-paper [&_[data-slot=toggle-group-item][data-state=on]]:text-foreground [&_[data-slot=toggle-group-item][data-state=on]]:shadow-sm [&_[data-slot=toggle-group-item][data-state=off]]:bg-transparent [&_[data-slot=toggle-group-item][data-state=off]]:text-muted"
+          >
             <ToggleGroupItem value="open">Open</ToggleGroupItem>
             <ToggleGroupItem value="all">All</ToggleGroupItem>
           </ToggleGroup>
@@ -129,7 +136,7 @@ export function CommentsPanel({
       </div>
       {error && <p className="rounded-[10px] border border-danger-soft bg-danger-soft px-3.5 py-2.5 text-[13px] text-destructive text-xs">{error}</p>}
       {!readOnly && (
-        <form className="flex flex-col gap-[7px] border-t border-line p-2.5 [&_textarea]:resize-y [&_textarea]:rounded-[9px] [&_textarea]:border [&_textarea]:border-line [&_textarea]:bg-paper [&_textarea]:px-2 [&_textarea]:py-2 [&_textarea]:text-xs [&_button]:rounded-md [&_button]:bg-accent [&_button]:py-2 [&_button]:text-white" onSubmit={submit}>
+        <form className="flex flex-col gap-[7px] border-t border-line p-2.5 [&_textarea]:resize-y [&_textarea]:rounded-[9px] [&_textarea]:border [&_textarea]:border-line [&_textarea]:bg-paper [&_textarea]:px-2 [&_textarea]:py-2 [&_textarea]:text-xs" onSubmit={submit}>
           <Textarea
             value={body}
             onChange={(e) => setBody(e.target.value)}

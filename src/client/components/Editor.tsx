@@ -33,7 +33,7 @@ import {
   snapToGrid,
   type Handle,
 } from '../lib/geometry'
-import { download, renderElement, renderSceneSvg, sceneThumbnail, wrapText } from '../lib/render'
+import { adaptiveInk, download, renderElement, renderSceneSvg, sceneThumbnail, wrapText } from '../lib/render'
 import { copyImageToClipboard, exportJson, exportJpeg, exportPdf, exportPng, exportSvg, exportWebp, slideGroups } from '../lib/export'
 import { parseMermaid, wireframeToCode } from '../lib/diagram'
 import { ColorPicker } from './ColorPicker'
@@ -323,14 +323,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       return s
     })
     // Keep existing canvas elements legible when the theme changes.
-    setElements((prev) =>
-      prev.map((el) => {
-        const color = (el.strokeColor || '').toLowerCase()
-        if (theme === 'dark' && color === LIGHT_STROKE_DEFAULT) return { ...el, strokeColor: DARK_STROKE_DEFAULT }
-        if (theme === 'light' && color === DARK_STROKE_DEFAULT) return { ...el, strokeColor: LIGHT_STROKE_DEFAULT }
-        return el
-      }),
-    )
+    const paintedCanvas = theme === 'dark' ? DARK_CANVAS_DEFAULT : LIGHT_CANVAS_DEFAULT
+    setElements((prev) => prev.map((el) => adaptiveInk(el, paintedCanvas)))
   }, [theme])
 
   useEffect(() => {
@@ -474,10 +468,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           setElements(
             data.scene.content.elements.map((el) => {
               const next = { ...newElement(el.type), ...el }
-              const color = (next.strokeColor || '').toLowerCase()
-              if (theme === 'dark' && color === LIGHT_STROKE_DEFAULT) next.strokeColor = DARK_STROKE_DEFAULT
-              if (theme === 'light' && color === DARK_STROKE_DEFAULT) next.strokeColor = LIGHT_STROKE_DEFAULT
-              return next
+              return adaptiveInk(next, theme === 'dark' ? DARK_CANVAS_DEFAULT : LIGHT_CANVAS_DEFAULT)
             }),
           )
           setTitle(data.scene.title)
@@ -499,18 +490,9 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             data.scene.content.elements.length
               ? data.scene.content.elements.map((el) => {
                   const next = { ...newElement(el.type), ...el }
-                  const color = (next.strokeColor || '').toLowerCase()
-                  if (theme === 'dark' && color === LIGHT_STROKE_DEFAULT) next.strokeColor = DARK_STROKE_DEFAULT
-                  if (theme === 'light' && color === DARK_STROKE_DEFAULT) next.strokeColor = LIGHT_STROKE_DEFAULT
-                  return next
+                  return adaptiveInk(next, theme === 'dark' ? DARK_CANVAS_DEFAULT : LIGHT_CANVAS_DEFAULT)
                 })
-              : templateWelcome().map((el) => {
-                  const next = { ...el }
-                  const color = (next.strokeColor || '').toLowerCase()
-                  if (theme === 'dark' && color === LIGHT_STROKE_DEFAULT) next.strokeColor = DARK_STROKE_DEFAULT
-                  if (theme === 'light' && color === DARK_STROKE_DEFAULT) next.strokeColor = LIGHT_STROKE_DEFAULT
-                  return next
-                }),
+              : templateWelcome().map((el) => adaptiveInk(el, theme === 'dark' ? DARK_CANVAS_DEFAULT : LIGHT_CANVAS_DEFAULT)),
           )
           setTitle(data.scene.title)
           setFavorite(data.scene.favorite)
@@ -2392,7 +2374,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               >
                 <Icon name="library" size={14} />
               </IconButton>
-              <span>{selected.length ? `${selected.length} selected` : 'Canvas'}</span>
+              <span>{panel === 'library' ? 'Library' : selected.length ? `${selected.length} selected` : 'Canvas'}</span>
             </div>
             {panel === 'library' ? (
               <div className="min-h-0 flex-[1_1_auto] overflow-y-auto px-2.5 py-2 [&_h3]:mt-3 [&_h3]:mb-2 [&_h3]:text-[11px] [&_h3]:font-semibold [&_h3]:tracking-[0.06em] [&_h3]:text-muted [&_h3]:uppercase">
@@ -2446,7 +2428,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                     </div>
                   ))}
                 </div>
-                <button className="inline-flex h-9 shrink-0 items-center justify-center gap-[7px] rounded-md bg-accent px-3.5 text-[13px] font-medium whitespace-nowrap text-white shadow-sm transition-colors hover:bg-accent-strong disabled:pointer-events-none disabled:opacity-50 w-full justify-start" onClick={openSaveDialog} disabled={!selected.length} title="Save the selected shapes as a shape pack">
+                <button className="inline-flex h-9 w-full shrink-0 items-center justify-center justify-start gap-[7px] rounded-md bg-accent px-3.5 text-[13px] font-medium whitespace-nowrap text-white shadow-sm transition-colors hover:bg-accent-strong disabled:pointer-events-none disabled:bg-hover disabled:text-muted disabled:shadow-none" onClick={openSaveDialog} disabled={!selected.length} title="Save the selected shapes as a shape pack">
                   <Icon name="plus" /> Save selection{selected.length ? ` (${selected.length})` : ''}
                 </button>
               </div>
@@ -2966,12 +2948,41 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               }).svg,
             }} />
           </div>
-          <div className="flex items-center justify-center gap-3 p-3.5 text-xs text-[#ddd] [&_button]:border [&_button]:border-line [&_button]:text-white">
-            <button className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-line bg-card text-foreground shadow-sm transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setPresenting((p) => (p ? { ...p, index: Math.max(0, p.index - 1) } : p))} disabled={presenting.index === 0}><Icon name="arrowLeft" /></button>
-            <span>{presenting.index + 1} / {presenting.slides.length}</span>
-            <button className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-line bg-card text-foreground shadow-sm transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setPresenting((p) => (p ? { ...p, index: Math.min(p.slides.length - 1, p.index + 1) } : p))} disabled={presenting.index >= presenting.slides.length - 1}><Icon name="arrowRight" /></button>
-            <button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => void exportPdf(presenting.slides, canvasBackground())}>Export PDF</button>
-            <button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setPresenting(null)}><Icon name="x" /> Exit</button>
+          <div className="flex items-center justify-center p-3.5">
+            <div className="flex items-center gap-2 rounded-lg border border-line bg-paper px-2 py-1.5 shadow-sm">
+              {presenting.slides.length > 1 && (
+                <>
+                  <IconButton
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Previous slide"
+                    onClick={() => setPresenting((p) => (p ? { ...p, index: Math.max(0, p.index - 1) } : p))}
+                    disabled={presenting.index === 0}
+                  >
+                    <Icon name="arrowLeft" />
+                  </IconButton>
+                  <span className="min-w-9 text-center text-xs text-muted">
+                    {presenting.index + 1} / {presenting.slides.length}
+                  </span>
+                  <IconButton
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Next slide"
+                    onClick={() => setPresenting((p) => (p ? { ...p, index: Math.min(p.slides.length - 1, p.index + 1) } : p))}
+                    disabled={presenting.index >= presenting.slides.length - 1}
+                  >
+                    <Icon name="arrowRight" />
+                  </IconButton>
+                  <span className="mx-0.5 h-5 w-px bg-line" aria-hidden="true" />
+                </>
+              )}
+              <Button variant="ghost" size="sm" onClick={() => void exportPdf(presenting.slides, canvasBackground())}>
+                Export PDF
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setPresenting(null)}>
+                <Icon name="x" size={14} /> Exit
+              </Button>
+            </div>
           </div>
         </div>
       )}

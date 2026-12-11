@@ -9,56 +9,56 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
-import { Route as DeveloperRouteImport } from './routes/developer'
-import { Route as FavoritesRouteImport } from './routes/favorites'
-import { Route as OthersRouteImport } from './routes/others'
-import { Route as SettingsRouteImport } from './routes/settings'
-import { Route as ShapesRouteImport } from './routes/shapes'
-import { Route as TeamRouteImport } from './routes/team'
-import { Route as CollectionsIdRouteImport } from './routes/collections/$id'
+import { Route as ShellRouteImport } from './routes/_shell'
+import { Route as ShellIndexRouteImport } from './routes/_shell/index'
+import { Route as ShellDeveloperRouteImport } from './routes/_shell/developer'
+import { Route as ShellFavoritesRouteImport } from './routes/_shell/favorites'
+import { Route as ShellOthersRouteImport } from './routes/_shell/others'
+import { Route as ShellSettingsRouteImport } from './routes/_shell/settings'
+import { Route as ShellShapesRouteImport } from './routes/_shell/shapes'
+import { Route as ShellTeamRouteImport } from './routes/_shell/team'
 import { Route as STokenRouteImport } from './routes/s/$token'
 import { Route as SceneSceneIdRouteImport } from './routes/scene/$sceneId'
+import { Route as ShellCollectionsIdRouteImport } from './routes/_shell/collections/$id'
 
-const IndexRoute = IndexRouteImport.update({
+const ShellRoute = ShellRouteImport.update({
+  id: '/_shell',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShellIndexRoute = ShellIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => ShellRoute,
 } as any)
-const DeveloperRoute = DeveloperRouteImport.update({
+const ShellDeveloperRoute = ShellDeveloperRouteImport.update({
   id: '/developer',
   path: '/developer',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => ShellRoute,
 } as any)
-const FavoritesRoute = FavoritesRouteImport.update({
+const ShellFavoritesRoute = ShellFavoritesRouteImport.update({
   id: '/favorites',
   path: '/favorites',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => ShellRoute,
 } as any)
-const OthersRoute = OthersRouteImport.update({
+const ShellOthersRoute = ShellOthersRouteImport.update({
   id: '/others',
   path: '/others',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => ShellRoute,
 } as any)
-const SettingsRoute = SettingsRouteImport.update({
+const ShellSettingsRoute = ShellSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => ShellRoute,
 } as any)
-const ShapesRoute = ShapesRouteImport.update({
+const ShellShapesRoute = ShellShapesRouteImport.update({
   id: '/shapes',
   path: '/shapes',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => ShellRoute,
 } as any)
-const TeamRoute = TeamRouteImport.update({
+const ShellTeamRoute = ShellTeamRouteImport.update({
   id: '/team',
   path: '/team',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CollectionsIdRoute = CollectionsIdRouteImport.update({
-  id: '/collections/$id',
-  path: '/collections/$id',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => ShellRoute,
 } as any)
 const STokenRoute = STokenRouteImport.update({
   id: '/s/$token',
@@ -70,43 +70,49 @@ const SceneSceneIdRoute = SceneSceneIdRouteImport.update({
   path: '/scene/$sceneId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ShellCollectionsIdRoute = ShellCollectionsIdRouteImport.update({
+  id: '/collections/$id',
+  path: '/collections/$id',
+  getParentRoute: () => ShellRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
-  '/developer': typeof DeveloperRoute
-  '/favorites': typeof FavoritesRoute
-  '/others': typeof OthersRoute
-  '/settings': typeof SettingsRoute
-  '/shapes': typeof ShapesRoute
-  '/team': typeof TeamRoute
-  '/collections/$id': typeof CollectionsIdRoute
+  '/': typeof ShellIndexRoute
+  '/developer': typeof ShellDeveloperRoute
+  '/favorites': typeof ShellFavoritesRoute
+  '/others': typeof ShellOthersRoute
+  '/settings': typeof ShellSettingsRoute
+  '/shapes': typeof ShellShapesRoute
+  '/team': typeof ShellTeamRoute
   '/s/$token': typeof STokenRoute
   '/scene/$sceneId': typeof SceneSceneIdRoute
+  '/collections/$id': typeof ShellCollectionsIdRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
-  '/developer': typeof DeveloperRoute
-  '/favorites': typeof FavoritesRoute
-  '/others': typeof OthersRoute
-  '/settings': typeof SettingsRoute
-  '/shapes': typeof ShapesRoute
-  '/team': typeof TeamRoute
-  '/collections/$id': typeof CollectionsIdRoute
+  '/developer': typeof ShellDeveloperRoute
+  '/favorites': typeof ShellFavoritesRoute
+  '/others': typeof ShellOthersRoute
+  '/settings': typeof ShellSettingsRoute
+  '/shapes': typeof ShellShapesRoute
+  '/team': typeof ShellTeamRoute
   '/s/$token': typeof STokenRoute
   '/scene/$sceneId': typeof SceneSceneIdRoute
+  '/': typeof ShellIndexRoute
+  '/collections/$id': typeof ShellCollectionsIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
-  '/developer': typeof DeveloperRoute
-  '/favorites': typeof FavoritesRoute
-  '/others': typeof OthersRoute
-  '/settings': typeof SettingsRoute
-  '/shapes': typeof ShapesRoute
-  '/team': typeof TeamRoute
-  '/collections/$id': typeof CollectionsIdRoute
+  '/_shell': typeof ShellRouteWithChildren
+  '/_shell/developer': typeof ShellDeveloperRoute
+  '/_shell/favorites': typeof ShellFavoritesRoute
+  '/_shell/others': typeof ShellOthersRoute
+  '/_shell/settings': typeof ShellSettingsRoute
+  '/_shell/shapes': typeof ShellShapesRoute
+  '/_shell/team': typeof ShellTeamRoute
   '/s/$token': typeof STokenRoute
   '/scene/$sceneId': typeof SceneSceneIdRoute
+  '/_shell/': typeof ShellIndexRoute
+  '/_shell/collections/$id': typeof ShellCollectionsIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -118,105 +124,99 @@ export interface FileRouteTypes {
     | '/settings'
     | '/shapes'
     | '/team'
-    | '/collections/$id'
     | '/s/$token'
     | '/scene/$sceneId'
+    | '/collections/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/'
     | '/developer'
     | '/favorites'
     | '/others'
     | '/settings'
     | '/shapes'
     | '/team'
-    | '/collections/$id'
     | '/s/$token'
     | '/scene/$sceneId'
+    | '/'
+    | '/collections/$id'
   id:
     | '__root__'
-    | '/'
-    | '/developer'
-    | '/favorites'
-    | '/others'
-    | '/settings'
-    | '/shapes'
-    | '/team'
-    | '/collections/$id'
+    | '/_shell'
+    | '/_shell/developer'
+    | '/_shell/favorites'
+    | '/_shell/others'
+    | '/_shell/settings'
+    | '/_shell/shapes'
+    | '/_shell/team'
     | '/s/$token'
     | '/scene/$sceneId'
+    | '/_shell/'
+    | '/_shell/collections/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
-  DeveloperRoute: typeof DeveloperRoute
-  FavoritesRoute: typeof FavoritesRoute
-  OthersRoute: typeof OthersRoute
-  SettingsRoute: typeof SettingsRoute
-  ShapesRoute: typeof ShapesRoute
-  TeamRoute: typeof TeamRoute
-  CollectionsIdRoute: typeof CollectionsIdRoute
+  ShellRoute: typeof ShellRouteWithChildren
   STokenRoute: typeof STokenRoute
   SceneSceneIdRoute: typeof SceneSceneIdRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
+    '/_shell': {
+      id: '/_shell'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof ShellRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_shell/': {
+      id: '/_shell/'
       path: '/'
       fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof ShellIndexRouteImport
+      parentRoute: typeof ShellRoute
     }
-    '/developer': {
-      id: '/developer'
+    '/_shell/developer': {
+      id: '/_shell/developer'
       path: '/developer'
       fullPath: '/developer'
-      preLoaderRoute: typeof DeveloperRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof ShellDeveloperRouteImport
+      parentRoute: typeof ShellRoute
     }
-    '/favorites': {
-      id: '/favorites'
+    '/_shell/favorites': {
+      id: '/_shell/favorites'
       path: '/favorites'
       fullPath: '/favorites'
-      preLoaderRoute: typeof FavoritesRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof ShellFavoritesRouteImport
+      parentRoute: typeof ShellRoute
     }
-    '/others': {
-      id: '/others'
+    '/_shell/others': {
+      id: '/_shell/others'
       path: '/others'
       fullPath: '/others'
-      preLoaderRoute: typeof OthersRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof ShellOthersRouteImport
+      parentRoute: typeof ShellRoute
     }
-    '/settings': {
-      id: '/settings'
+    '/_shell/settings': {
+      id: '/_shell/settings'
       path: '/settings'
       fullPath: '/settings'
-      preLoaderRoute: typeof SettingsRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof ShellSettingsRouteImport
+      parentRoute: typeof ShellRoute
     }
-    '/shapes': {
-      id: '/shapes'
+    '/_shell/shapes': {
+      id: '/_shell/shapes'
       path: '/shapes'
       fullPath: '/shapes'
-      preLoaderRoute: typeof ShapesRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof ShellShapesRouteImport
+      parentRoute: typeof ShellRoute
     }
-    '/team': {
-      id: '/team'
+    '/_shell/team': {
+      id: '/_shell/team'
       path: '/team'
       fullPath: '/team'
-      preLoaderRoute: typeof TeamRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/collections/$id': {
-      id: '/collections/$id'
-      path: '/collections/$id'
-      fullPath: '/collections/$id'
-      preLoaderRoute: typeof CollectionsIdRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof ShellTeamRouteImport
+      parentRoute: typeof ShellRoute
     }
     '/s/$token': {
       id: '/s/$token'
@@ -232,18 +232,42 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SceneSceneIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_shell/collections/$id': {
+      id: '/_shell/collections/$id'
+      path: '/collections/$id'
+      fullPath: '/collections/$id'
+      preLoaderRoute: typeof ShellCollectionsIdRouteImport
+      parentRoute: typeof ShellRoute
+    }
   }
 }
 
+interface ShellRouteChildren {
+  ShellDeveloperRoute: typeof ShellDeveloperRoute
+  ShellFavoritesRoute: typeof ShellFavoritesRoute
+  ShellOthersRoute: typeof ShellOthersRoute
+  ShellSettingsRoute: typeof ShellSettingsRoute
+  ShellShapesRoute: typeof ShellShapesRoute
+  ShellTeamRoute: typeof ShellTeamRoute
+  ShellIndexRoute: typeof ShellIndexRoute
+  ShellCollectionsIdRoute: typeof ShellCollectionsIdRoute
+}
+
+const ShellRouteChildren: ShellRouteChildren = {
+  ShellDeveloperRoute: ShellDeveloperRoute,
+  ShellFavoritesRoute: ShellFavoritesRoute,
+  ShellOthersRoute: ShellOthersRoute,
+  ShellSettingsRoute: ShellSettingsRoute,
+  ShellShapesRoute: ShellShapesRoute,
+  ShellTeamRoute: ShellTeamRoute,
+  ShellIndexRoute: ShellIndexRoute,
+  ShellCollectionsIdRoute: ShellCollectionsIdRoute,
+}
+
+const ShellRouteWithChildren = ShellRoute._addFileChildren(ShellRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
-  IndexRoute: IndexRoute,
-  DeveloperRoute: DeveloperRoute,
-  FavoritesRoute: FavoritesRoute,
-  OthersRoute: OthersRoute,
-  SettingsRoute: SettingsRoute,
-  ShapesRoute: ShapesRoute,
-  TeamRoute: TeamRoute,
-  CollectionsIdRoute: CollectionsIdRoute,
+  ShellRoute: ShellRouteWithChildren,
   STokenRoute: STokenRoute,
   SceneSceneIdRoute: SceneSceneIdRoute,
 }

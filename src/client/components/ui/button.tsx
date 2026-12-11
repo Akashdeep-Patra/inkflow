@@ -13,7 +13,8 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-accent text-accent-foreground shadow-sm hover:bg-accent-strong hover:text-white',
+        default:
+          'bg-accent text-accent-foreground shadow-sm hover:bg-accent-strong hover:text-white disabled:bg-hover disabled:text-muted disabled:shadow-none',
         outline:
           'border border-line bg-card text-foreground shadow-sm hover:bg-hover hover:text-foreground',
         secondary: 'bg-hover text-foreground hover:bg-side-chip',

@@ -739,13 +739,26 @@ const DARK_INK = '#e5e5e5'
  * background. Other colours the user picked stay as they are.
  */
 export function contrastElements(elements: SceneElement[], background: string): SceneElement[] {
-  const darkBackground = isDarkColor(background)
-  return elements.map((el) => {
-    const stroke = (el.strokeColor || '').toLowerCase()
-    if (darkBackground && stroke === LIGHT_INK) return { ...el, strokeColor: DARK_INK }
-    if (!darkBackground && stroke === DARK_INK) return { ...el, strokeColor: LIGHT_INK }
-    return el
-  })
+  return elements.map((el) => adaptiveInk(el, background))
+}
+
+/**
+ * Keep the two default inks legible. A filled shape is judged by its own
+ * fill, because white ink on a pale blue fill is unreadable. Text and
+ * unfilled shapes are judged by the canvas colour behind them.
+ */
+export function adaptiveInk(el: SceneElement, background: string): SceneElement {
+  const stroke = (el.strokeColor || '').toLowerCase()
+  if (stroke !== LIGHT_INK && stroke !== DARK_INK) return el
+  // A solid fill hides the canvas behind the shape; a hatched fill does not,
+  // and its sparse lines must not decide the ink.
+  const fill = (el.backgroundColor || '').toLowerCase()
+  const solidFill = fill && fill !== 'transparent' && el.fillStyle === 'solid'
+  const backdrop = solidFill ? fill : background
+  const darkBackdrop = isDarkColor(backdrop)
+  if (darkBackdrop && stroke === LIGHT_INK) return { ...el, strokeColor: DARK_INK }
+  if (!darkBackdrop && stroke === DARK_INK) return { ...el, strokeColor: LIGHT_INK }
+  return el
 }
 
 /** True when a hex colour is dark, so the placeholder lines stay visible. */
