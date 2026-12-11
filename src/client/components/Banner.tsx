@@ -3,6 +3,7 @@ import { CheckCircle2, CircleAlert, Info, TriangleAlert, X } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from './ui/alert'
 import { IconButton } from './ui/icon-button'
 import { cn } from '@/client/lib/utils'
+import { activeIsWritable, isWritableElement } from '@/client/lib/keyboard'
 
 export type BannerVariant = 'default' | 'info' | 'warning' | 'success' | 'danger'
 
@@ -42,9 +43,9 @@ export function Banner({
   useEffect(() => {
     if (!onDismiss) return
     const onKey = (e: KeyboardEvent) => {
-      // Escape is the exempt key: it still closes the banner surface while
-      // the user types elsewhere, matching the shared guard model.
-      if (e.key === 'Escape') onDismiss()
+      // Escape is the exempt key at canvas level, but inside a field it
+      // belongs to that field. Only dismiss when focus is not in a form.
+      if (e.key === 'Escape' && !isWritableElement(e.target) && !activeIsWritable()) onDismiss()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)

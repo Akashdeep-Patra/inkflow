@@ -46,17 +46,30 @@ export function overlayOpen(): boolean {
 }
 
 /**
+ * True when a field has focus right now, even if this event's target is the
+ * body (some synthetic or fast events lag the DOM target). This is the
+ * second half of the Excalidraw guard: the canvas yields to the focused
+ * field, not just to the element the event came from.
+ */
+export function activeIsWritable(): boolean {
+  if (typeof document === 'undefined') return false
+  return isWritableElement(document.activeElement)
+}
+
+/**
  * The single bail-out every canvas key handler runs first.
  * Returns true when the key belongs to the field, not the canvas:
- * - any key (except Escape) while typing in a writable field, or while a
- *   canvas text box is open (`editing`) — the textarea lags focus in some
- *   flows, so state is checked as well as the DOM target;
+ * - any key (except Escape) while typing in a writable field, while a
+ *   field has focus (`activeIsWritable`), or while a canvas text box is
+ *   open (`editing`) — the textarea lags focus in some flows, so state
+ *   and focus are checked as well as the DOM target;
  * - arrow keys while focus sits on input-like chrome.
  */
 export function shouldBailCanvasKeys(event: KeyboardEvent, editing: boolean): boolean {
   if (event.key === 'Escape') return false
   if (editing) return true
   if (isWritableElement(event.target)) return true
+  if (activeIsWritable()) return true
   if (isArrowKey(event.key) && isInputLike(event.target)) return true
   return false
 }

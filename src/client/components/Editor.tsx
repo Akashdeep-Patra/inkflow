@@ -62,7 +62,7 @@ import {
   type Tool,
 } from '../lib/tools'
 import { Menu } from './Menu'
-import { isWritableElement, overlayOpen, shouldBailCanvasKeys } from '../lib/keyboard'
+import { activeIsWritable, isWritableElement, overlayOpen, shouldBailCanvasKeys } from '../lib/keyboard'
 import { canvasBackground, cssToken } from '../lib/theme'
 import { useTheme } from '../lib/useTheme'
 import { useBooleanPreference, useStringPreference } from '../lib/hooks'
@@ -345,7 +345,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         e.preventDefault()
         setPaletteOpen((v) => !v)
       }
-      if (e.key === '?' && !isWritableElement(e.target)) {
+      if (e.key === '?' && !isWritableElement(e.target) && !activeIsWritable()) {
         e.preventDefault()
         setDocsOpen(true)
       }
@@ -886,13 +886,16 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     )
   }, [commit])
 
-  const finishText = useCallback(() => {
-    if (!editing) return
+  const finishText = useCallback((valueOverride?: string) => {
+    // The blur event passes its own event object. Ignore it: only a real
+    // text value (or the stored draft) may finish an edit.
+    const value = typeof valueOverride === 'string' ? valueOverride : editing?.value
+    if (!editing || value === undefined) return
     const el = elementsRef.current.find((item) => item.id === editing.id)
-    if (el && editing.value.trim()) {
+    if (el && value.trim()) {
       pushHistory()
-      autoSizeText(editing.id, editing.value)
-    } else if (el && !editing.value.trim()) {
+      autoSizeText(editing.id, value)
+    } else if (el && !value.trim()) {
       commit(elementsRef.current.filter((item) => item.id !== editing.id))
       setSelected([])
     }
@@ -1373,7 +1376,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       // runs, so it can finish the edit. Browser zoom (Ctrl/Cmd + -/=) is
       // blocked even while typing, so the page never zooms under the field.
       if ((event.metaKey || event.ctrlKey) && (event.key === '-' || event.key === '=' || event.key === '+')) {
-        if (isWritableElement(event.target) || editingNow) {
+        if (isWritableElement(event.target) || activeIsWritable() || editingNow) {
           event.preventDefault()
           return
         }
@@ -1485,13 +1488,15 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         return
       }
       if (event.key === 'Escape') {
-        // Escape inside the text editor only closes the edit. The textarea's
-        // own onKeyDown stops propagation, so reaching here means the edit
-        // is not focused; keep the selection and tool untouched either way.
-        if (editingRef.current) {
+        // Escape first belongs to whatever holds focus. In Excalidraw,
+        // Escape inside a field only closes that field — it never reaches
+        // the canvas deselect/tool reset. Only when focus is on the canvas
+        // does Escape clear the selection here.
+        if (editingNow) {
           finishTextRef.current()
           return
         }
+        if (isWritableElement(event.target) || activeIsWritable()) return
         setSelected([])
         setTool('select')
         setMenuOpen(false)
@@ -2361,13 +2366,13 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   setEditing({ id: editing.id, value: e.target.value })
                   autoSizeText(editing.id, e.target.value)
                 }}
-                onBlur={finishText}
+                onBlur={() => finishText()}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {
                     e.preventDefault()
-                    setEditing(null)
+                    finishText(e.currentTarget.value)
                   }
-                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) finishText()
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) finishText(e.currentTarget.value)
                   e.stopPropagation()
                 }}
                 placeholder="Type something…"
