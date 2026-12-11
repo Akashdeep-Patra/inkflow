@@ -50,6 +50,7 @@ export function newElement(
     endBinding: null,
     startArrowhead: 'none',
     endArrowhead: type === 'arrow' ? 'arrow' : 'none',
+    arrowType: 'sharp',
     text: '',
     fontSize: 20,
     fontFamily: 'caveat',
@@ -79,6 +80,17 @@ export function newElement(
     base.width = 180
     base.height = 1
     base.text = ''
+  }
+  if (type === 'stickynote') {
+    base.width = 180
+    base.height = 180
+    base.backgroundColor = '#ffec99'
+    base.fillStyle = 'solid'
+    base.text = ''
+    base.fontSize = 18
+    base.textAlign = 'center'
+    base.verticalAlign = 'middle'
+    base.roundness = 0.6
   }
   if (type === 'frame') {
     base.width = 420

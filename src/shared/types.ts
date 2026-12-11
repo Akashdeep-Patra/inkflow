@@ -14,6 +14,7 @@ export type ElementType =
   | 'line'
   | 'freedraw'
   | 'text'
+  | 'stickynote'
   | 'image'
   | 'frame'
   | 'embed'
@@ -21,6 +22,8 @@ export type ElementType =
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid'
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted'
 export type Arrowhead = 'none' | 'arrow' | 'triangle' | 'dot' | 'bar'
+/** How an arrow or line is drawn between its points. */
+export type ArrowType = 'sharp' | 'round' | 'elbow'
 export type FontFamily =
   | 'caveat'
   | 'kalam'
@@ -69,6 +72,7 @@ export type SceneElement = {
   endBinding?: string | null
   startArrowhead?: Arrowhead
   endArrowhead?: Arrowhead
+  arrowType?: ArrowType
   roundness?: number
   hachureGap?: number
   locked?: boolean

@@ -13,6 +13,7 @@ import {
   Pencil,
   Slash,
   Square,
+  StickyNote,
   Type,
   Zap,
   type LucideIcon,
@@ -28,6 +29,7 @@ export type Tool =
   | 'line'
   | 'freedraw'
   | 'text'
+  | 'stickynote'
   | 'lasso'
   | 'eraser'
   | 'frame'
@@ -64,6 +66,7 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: 'text', label: 'Text', icon: Type, shortcut: 'T', group: 'primary', keywords: 'label type font' },
   { id: 'eraser', label: 'Eraser', icon: Eraser, shortcut: 'E', group: 'primary', keywords: 'delete remove' },
   { id: 'image', label: 'Insert image', icon: ImagePlus, shortcut: '9', group: 'primary', keywords: 'picture photo upload' },
+  { id: 'stickynote', label: 'Sticky note', icon: StickyNote, shortcut: 'S', group: 'more', keywords: 'note postit memo card' },
   { id: 'frame', label: 'Frame tool', icon: Frame, shortcut: 'F', group: 'more', keywords: 'section group slide' },
   { id: 'embed', label: 'Web embed', icon: Globe, shortcut: '8', group: 'more', keywords: 'iframe url website video' },
   { id: 'laser', label: 'Laser pointer', icon: Zap, shortcut: 'K', group: 'more', keywords: 'present point red' },

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   Arrowhead,
+  ArrowType,
   FillStyle,
   FontFamily,
   FontStyle,
@@ -164,6 +165,7 @@ type Gesture =
   | { kind: 'move'; start: { x: number; y: number }; base: SceneElement[]; ids: string[]; moved: boolean; erased?: boolean }
   | { kind: 'draw'; start: { x: number; y: number }; id: string }
   | { kind: 'resize'; handle: Handle; start: { x: number; y: number }; base: SceneElement[]; id: string; arrowEnd?: 'start' | 'end' }
+  | { kind: 'bend'; id: string; index: number }
   | { kind: 'select'; start: { x: number; y: number }; current: { x: number; y: number }; erased?: boolean }
   | { kind: 'laser'; points: Array<{ x: number; y: number }> }
   | { kind: 'lasso'; points: Array<{ x: number; y: number }> }
@@ -186,6 +188,7 @@ const DEFAULT_STATE = {
   currentItemTextAlign: 'center' as 'left' | 'center' | 'right',
   currentItemStartArrowhead: 'none' as Arrowhead,
   currentItemEndArrowhead: 'arrow' as Arrowhead,
+  currentItemArrowType: 'sharp' as ArrowType,
   currentItemRoundness: 0.6,
   viewBackgroundColor: '#ffffff',
 }
@@ -716,6 +719,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         currentItemTextAlign: { textAlign: patch.currentItemTextAlign },
         currentItemStartArrowhead: { startArrowhead: patch.currentItemStartArrowhead },
         currentItemEndArrowhead: { endArrowhead: patch.currentItemEndArrowhead },
+        currentItemArrowType: { arrowType: patch.currentItemArrowType },
         currentItemRoundness: { roundness: patch.currentItemRoundness },
       }
       const elementPatch: Partial<SceneElement> = {}
@@ -904,6 +908,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         textAlign: s.currentItemTextAlign,
         startArrowhead: s.currentItemStartArrowhead,
         endArrowhead: type === 'arrow' ? s.currentItemEndArrowhead : 'none',
+        arrowType: s.currentItemArrowType,
         roundness: s.currentItemRoundness,
         width: 0,
         height: 0,
@@ -913,6 +918,15 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         base.height = s.currentItemFontSize * 1.4
         base.text = ''
         base.textAlign = 'left'
+      }
+      if (type === 'stickynote') {
+        base.width = 180
+        base.height = 180
+        base.text = ''
+        // A note always has a paper colour, even when the current fill is
+        // transparent.
+        if (!base.backgroundColor || base.backgroundColor === 'transparent') base.backgroundColor = '#ffec99'
+        base.fillStyle = 'solid'
       }
       if (type === 'arrow' || type === 'line') {
         base.points = [{ x: 0, y: 0 }]
@@ -926,7 +940,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       setSelected([base.id])
       // A text box is placed with a click, not dragged out. Starting a draw
       // gesture here would resize it to the pointer movement (often 0 wide).
-      if (type !== 'text') gestureRef.current = { kind: 'draw', start: point, id: base.id }
+      if (type !== 'text' && type !== 'stickynote') gestureRef.current = { kind: 'draw', start: point, id: base.id }
       return base
     },
     [commit],
@@ -989,7 +1003,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     // edit ends, does the tool go back to Selection. A tool the user picked
     // in the meantime (a toolbar click fires blur first, then its own
     // click) is left alone.
-    setTool((prev) => (prev === 'text' ? 'select' : prev))
+    setTool((prev) => (prev === 'text' || prev === 'stickynote' ? 'select' : prev))
   }, [autoSizeText, commit, pushHistory])
   const finishTextRef = useRef(finishText)
   finishTextRef.current = finishText
@@ -1124,6 +1138,38 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                 return
               }
             }
+            // Bend points: drag an existing corner, or pull a new one out of
+            // the middle of a segment. This is how a straight arrow becomes a
+            // curved or elbow arrow.
+            if ((el.type === 'arrow' || el.type === 'line') && el.points && el.points.length >= 2) {
+              const grab = 9 / v.zoom
+              for (let i = 1; i < el.points.length - 1; i++) {
+                const spot = { x: el.x + el.points[i]!.x, y: el.y + el.points[i]!.y }
+                if (Math.hypot(world.x - spot.x, world.y - spot.y) < grab) {
+                  pushHistory()
+                  gestureRef.current = { kind: 'bend', id: el.id, index: i }
+                  return
+                }
+              }
+              for (let i = 0; i < el.points.length - 1; i++) {
+                const a = el.points[i]!
+                const b = el.points[i + 1]!
+                const mid = { x: el.x + (a.x + b.x) / 2, y: el.y + (a.y + b.y) / 2 }
+                if (Math.hypot(world.x - mid.x, world.y - mid.y) < grab) {
+                  pushHistory()
+                  const points = [...el.points]
+                  points.splice(i + 1, 0, { x: mid.x - el.x, y: mid.y - el.y })
+                  commit(
+                    elementsRef.current.map((item) =>
+                      item.id === el.id ? { ...item, points, updatedAt: Date.now(), version: item.version + 1 } : item,
+                    ),
+                    false,
+                  )
+                  gestureRef.current = { kind: 'bend', id: el.id, index: i + 1 }
+                  return
+                }
+              }
+            }
             if (el.type !== 'arrow' && el.type !== 'line') {
               const handle = handleAt(elementBounds(el), world, v.zoom)
               if (handle) {
@@ -1201,13 +1247,13 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         setEmbedDraft({ x: world.x, y: world.y, url: '' })
         return
       }
-      if (activeTool === 'text') {
+      if (activeTool === 'text' || activeTool === 'stickynote') {
         // Keep the Text tool while the box is open, like Excalidraw. The
         // tool returns to Selection only when the edit ends (finishText).
         // preventDefault stops this click from moving focus, which would
         // blur the new box shut before any text is typed.
         event.preventDefault()
-        const el = createElementAt('text', world)
+        const el = createElementAt(activeTool, world)
         beginTextEdit(el)
         return
       }
@@ -1304,6 +1350,22 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         gesture.moved = true
         elementsRef.current = moved
         setElements(moved)
+        return
+      }
+      if (gesture.kind === 'bend') {
+        const next = elementsRef.current.map((item) =>
+          item.id === gesture.id && item.points
+            ? {
+                ...item,
+                points: item.points.map((point, index) =>
+                  index === gesture.index ? { x: world.x - item.x, y: world.y - item.y } : point,
+                ),
+                updatedAt: Date.now(),
+              }
+            : item,
+        )
+        elementsRef.current = next
+        setElements(next)
         return
       }
       if (gesture.kind === 'draw') {
@@ -2334,6 +2396,25 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             }
             if ((e.target as HTMLElement | null)?.tagName === 'TEXTAREA') return
             const world = toWorld(e.clientX, e.clientY)
+            // A double click on a bend point takes the corner out again.
+            const single = selected.length === 1 ? elements.find((el) => el.id === selected[0]) : null
+            if (single && (single.type === 'arrow' || single.type === 'line') && single.points && single.points.length > 2) {
+              for (let i = 1; i < single.points.length - 1; i++) {
+                const spot = { x: single.x + single.points[i]!.x, y: single.y + single.points[i]!.y }
+                if (Math.hypot(world.x - spot.x, world.y - spot.y) < 10 / view.zoom) {
+                  pushHistory()
+                  commit(
+                    elements.map((el) =>
+                      el.id === single.id
+                        ? { ...el, points: el.points!.filter((_, index) => index !== i), updatedAt: Date.now(), version: el.version + 1 }
+                        : el,
+                    ),
+                    false,
+                  )
+                  return
+                }
+              }
+            }
             const target = elementAt(elementsRef.current, world, view.zoom)
             if (target && target.type !== 'arrow') beginTextEdit(target)
           }}
@@ -2402,9 +2483,20 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                     {!sceneLocked && selected.length === 1 && (selectedElements[0]?.type === 'arrow' || selectedElements[0]?.type === 'line') && selectedElements[0]?.points && (
                       <>
                         {selectedElements[0].points.map((point, index) => {
-                          if (index !== 0 && index !== selectedElements[0]!.points!.length - 1) return null
+                          const last = selectedElements[0]!.points!.length - 1
                           const spot = toScreen(selectedElements[0]!.x + point.x, selectedElements[0]!.y + point.y)
-                          return <circle key={index} cx={spot.x} cy={spot.y} r={6} className="fill-white stroke-accent" />
+                          if (index === 0 || index === last) {
+                            return <circle key={index} cx={spot.x} cy={spot.y} r={6} className="fill-white stroke-accent" />
+                          }
+                          return <circle key={index} cx={spot.x} cy={spot.y} r={4.5} className="fill-accent stroke-paper" />
+                        })}
+                        {selectedElements[0].points.slice(0, -1).map((point, index) => {
+                          const next = selectedElements[0]!.points![index + 1]!
+                          const spot = toScreen(
+                            selectedElements[0]!.x + (point.x + next.x) / 2,
+                            selectedElements[0]!.y + (point.y + next.y) / 2,
+                          )
+                          return <circle key={`mid-${index}`} cx={spot.x} cy={spot.y} r={3} className="fill-accent stroke-paper opacity-60" />
                         })}
                       </>
                     )}
@@ -2730,6 +2822,24 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                     ))}
                   </div>
                 </div>
+                {selectedElements.some((el) => el.type === 'arrow' || el.type === 'line') && (
+                  <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
+                    <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Arrow type</span>
+                    <div className="flex gap-0.5 rounded-md bg-surface p-0.5 dark:bg-hover [&_button]:flex [&_button]:flex-1 [&_button]:items-center [&_button]:justify-center [&_button]:gap-[3px] [&_button]:rounded-md [&_button]:px-[3px] [&_button]:py-[5px] [&_button]:text-[10.5px] [&_button]:text-muted [&_button]:capitalize">
+                      {(['sharp', 'round', 'elbow'] as ArrowType[]).map((kind) => (
+                        <button
+                          key={kind}
+                          aria-label={`Arrow type ${kind}`}
+                          aria-pressed={(selectedElements.find((el) => el.type === 'arrow' || el.type === 'line')?.arrowType ?? 'sharp') === kind}
+                          className={(selectedElements.find((el) => el.type === 'arrow' || el.type === 'line')?.arrowType ?? 'sharp') === kind ? 'bg-paper text-foreground shadow-sm' : ''}
+                          onClick={() => updateStyle({ currentItemArrowType: kind })}
+                        >
+                          {kind}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
                   <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Sloppiness</span>
                   <div className="flex gap-0.5 rounded-md bg-surface p-0.5 dark:bg-hover [&_button]:flex [&_button]:flex-1 [&_button]:items-center [&_button]:justify-center [&_button]:gap-[3px] [&_button]:rounded-md [&_button]:px-[3px] [&_button]:py-[5px] [&_button]:text-[10.5px] [&_button]:text-muted [&_button]:capitalize">
@@ -2740,16 +2850,18 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                     ))}
                   </div>
                 </div>
+                {selectedElements.some((el) => el.type === 'rectangle') && (
                 <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
                   <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Corners</span>
                   <div className="flex gap-0.5 rounded-md bg-surface p-0.5 dark:bg-hover [&_button]:flex [&_button]:flex-1 [&_button]:items-center [&_button]:justify-center [&_button]:gap-[3px] [&_button]:rounded-md [&_button]:px-[3px] [&_button]:py-[5px] [&_button]:text-[10.5px] [&_button]:text-muted [&_button]:capitalize">
                     {[0, 0.6].map((roundness) => (
-                      <button key={roundness} className={(selectedElements[0]?.roundness ?? 0) === roundness ? 'bg-paper text-foreground shadow-sm' : ''} onClick={() => updateStyle({ currentItemRoundness: roundness })}>
+                      <button key={roundness} aria-label={`Corner ${roundness === 0 ? 'sharp' : 'round'}`} className={(selectedElements[0]?.roundness ?? 0) === roundness ? 'bg-paper text-foreground shadow-sm' : ''} onClick={() => updateStyle({ currentItemRoundness: roundness })}>
                         {roundness === 0 ? 'Sharp' : 'Round'}
                       </button>
                     ))}
                   </div>
                 </div>
+                )}
                 {selectedElements.some((el) => el.type === 'arrow') && (
                   <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
                     <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Arrowheads</span>
@@ -3055,7 +3167,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               {[
                 ['V', 'Selection'], ['H', 'Hand / pan'], ['R', 'Rectangle'], ['D', 'Diamond'],
                 ['O', 'Ellipse'], ['A', 'Arrow'], ['L', 'Line'], ['P', 'Free draw'],
-                ['T', 'Text'], ['E', 'Eraser'], ['F', 'Frame'], ['K', 'Laser'],
+                ['T', 'Text'], ['S', 'Sticky note'], ['E', 'Eraser'], ['F', 'Frame'], ['K', 'Laser'],
                 ['B', 'Bucket fill'], ['8', 'Web embed'], ['Shift+X', 'Draw to shape'],
                 ['Cmd/Ctrl + Z', 'Undo'], ['Cmd/Ctrl + Shift + Z', 'Redo'], ['Cmd/Ctrl + D', 'Duplicate'],
                 ['Cmd/Ctrl + C / X / V', 'Copy, cut, paste'], ['Cmd/Ctrl + A', 'Select all'], ['Delete', 'Delete selection'],
@@ -3152,7 +3264,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                 ['?', 'This documentation'],
                 ['V', 'Selection'], ['H', 'Hand / pan'], ['R', 'Rectangle'], ['D', 'Diamond'],
                 ['O', 'Ellipse'], ['A', 'Arrow'], ['L', 'Line'], ['P', 'Free draw'],
-                ['T', 'Text'], ['E', 'Eraser'], ['F', 'Frame'], ['K', 'Laser'],
+                ['T', 'Text'], ['S', 'Sticky note'], ['E', 'Eraser'], ['F', 'Frame'], ['K', 'Laser'],
                 ['B', 'Bucket fill'], ['8', 'Web embed'], ['Shift+X', 'Draw to shape'],
                 ['Cmd/Ctrl + Z', 'Undo'], ['Cmd/Ctrl + Shift + Z', 'Redo'], ['Cmd/Ctrl + D', 'Duplicate'],
                 ['Cmd/Ctrl + C / X / V', 'Copy, cut, paste'], ['Cmd/Ctrl + A', 'Select all'], ['Delete', 'Delete selection'],

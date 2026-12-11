@@ -212,13 +212,18 @@ export function resizeArrowPoint(
   which: 'start' | 'end',
   point: Point,
 ): SceneElement {
-  const start = el.points?.[0] ?? { x: 0, y: 0 }
-  const end = el.points?.[el.points.length - 1] ?? { x: 0, y: 0 }
-  const nextStart = which === 'start' ? { x: point.x - el.x, y: point.y - el.y } : start
-  const nextEnd = which === 'end' ? { x: point.x - el.x, y: point.y - el.y } : end
+  const points = el.points ?? []
+  if (points.length < 2) return el
+  // Keep the bend points between the two ends. Rebuilding a two point list
+  // here used to throw away every corner of a multi-point arrow.
+  const next = points.map((p, index) => {
+    if (index === 0) return which === 'start' ? { x: point.x - el.x, y: point.y - el.y } : p
+    if (index === points.length - 1) return which === 'end' ? { x: point.x - el.x, y: point.y - el.y } : p
+    return p
+  })
   return {
     ...el,
-    points: [nextStart, nextEnd],
+    points: next,
     updatedAt: Date.now(),
     version: el.version + 1,
   }

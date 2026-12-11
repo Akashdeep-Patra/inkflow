@@ -140,6 +140,61 @@ function strokeDash(el: SceneElement): number[] | undefined {
   return undefined
 }
 
+/**
+ * The points that are actually drawn for an arrow or line. "sharp" keeps the
+ * stored polyline, "round" smooths every corner, and "elbow" routes between
+ * the points at right angles, the way a diagram connector does.
+ */
+export function routePoints(el: SceneElement): Point[] {
+  const points = el.points ?? []
+  if (points.length < 2) return points
+  if (el.arrowType === 'elbow') {
+    const out: Point[] = [points[0]!]
+    for (let i = 1; i < points.length; i++) {
+      const from = out[out.length - 1]!
+      const to = points[i]!
+      if (Math.abs(from.x - to.x) > 0.5 && Math.abs(from.y - to.y) > 0.5) {
+        // Go along the longer side first, so the corner sits where a reader
+        // expects it.
+        if (Math.abs(to.x - from.x) >= Math.abs(to.y - from.y)) out.push({ x: to.x, y: from.y })
+        else out.push({ x: from.x, y: to.y })
+      }
+      out.push(to)
+    }
+    return out
+  }
+  if (el.arrowType === 'round') return roundCorners(points, Math.max(40, el.strokeWidth * 8))
+  return points
+}
+
+/** Replace each corner with a short quadratic curve, sampled into points. */
+function roundCorners(points: Point[], radius: number): Point[] {
+  const out: Point[] = [points[0]!]
+  for (let i = 1; i < points.length - 1; i++) {
+    const corner = points[i]!
+    const prev = out[out.length - 1]!
+    const next = points[i + 1]!
+    const inLen = Math.hypot(prev.x - corner.x, prev.y - corner.y)
+    const outLen = Math.hypot(next.x - corner.x, next.y - corner.y)
+    if (inLen < 0.5 || outLen < 0.5) {
+      out.push(corner)
+      continue
+    }
+    const r = Math.min(radius, inLen / 2, outLen / 2)
+    const start = { x: corner.x + ((prev.x - corner.x) / inLen) * r, y: corner.y + ((prev.y - corner.y) / inLen) * r }
+    const end = { x: corner.x + ((next.x - corner.x) / outLen) * r, y: corner.y + ((next.y - corner.y) / outLen) * r }
+    const steps = 8
+    for (let s = 0; s <= steps; s++) {
+      const k = s / steps
+      const x = (1 - k) * (1 - k) * start.x + 2 * (1 - k) * k * corner.x + k * k * end.x
+      const y = (1 - k) * (1 - k) * start.y + 2 * (1 - k) * k * corner.y + k * k * end.y
+      out.push({ x, y })
+    }
+  }
+  out.push(points[points.length - 1]!)
+  return out
+}
+
 function hasFill(el: SceneElement) {
   return Boolean(el.backgroundColor) && el.backgroundColor !== 'transparent'
 }
@@ -191,8 +246,7 @@ function pathsMarkup(paths: RenderPath[]) {
     .join('')
 }
 
-function arrowheadPaths(el: SceneElement): RenderPath[] {
-  const points = el.points ?? []
+function arrowheadPaths(el: SceneElement, points: Point[]): RenderPath[] {
   if (points.length < 2) return []
   const paths: RenderPath[] = []
   const size = 9 + el.strokeWidth * 3.2
@@ -275,6 +329,7 @@ function elementSignature(el: SceneElement) {
     el.hachureGap ?? 0,
     el.startArrowhead ?? '',
     el.endArrowhead ?? '',
+    el.arrowType ?? 'sharp',
     points,
   ].join('|')
 }
@@ -309,14 +364,14 @@ function shapeMarkup(el: SceneElement): string {
     const ellipse = generator.ellipse(width / 2, height / 2, width, height, options)
     paths = generator.toPaths(ellipse) as RenderPath[]
   } else if (el.type === 'arrow' || el.type === 'line') {
-    const points = el.points ?? []
+    const points = routePoints(el)
     if (points.length >= 2) {
       const line = generator.linearPath(
         points.map((point) => [point.x, point.y] as [number, number]),
         options,
       )
       paths = generator.toPaths(line) as RenderPath[]
-      if (el.type === 'arrow') paths = [...paths, ...arrowheadPaths(el)]
+      if (el.type === 'arrow') paths = [...paths, ...arrowheadPaths(el, points)]
     }
   } else if (el.type === 'freedraw') {
     const d = freehandPath(el)
@@ -384,7 +439,11 @@ export function textBlockSvg(
 export function renderElement(el: SceneElement): string {
   const bounds = elementBounds(el)
   const opacity = el.opacity / 100
-  const transform = `translate(${bounds.x} ${bounds.y})`
+  // Point based shapes keep their points relative to el.x/el.y. Their bounds
+  // can start above or left of that origin, so translating by the bounds
+  // would shift the drawing away from its own points.
+  const transform =
+    el.points && el.points.length ? `translate(${el.x} ${el.y})` : `translate(${bounds.x} ${bounds.y})`
 
   if (el.type === 'image' && el.imageUrl) {
     return `<image href="${escapeXml(el.imageUrl)}" x="${bounds.x}" y="${bounds.y}" width="${el.width}" height="${el.height}" opacity="${opacity}" preserveAspectRatio="none" />`
@@ -428,6 +487,18 @@ export function renderElement(el: SceneElement): string {
     const markup = shapeMarkup(el)
     if (!markup) return ''
     return `<g opacity="${opacity}" transform="${transform}">${markup}</g>`
+  }
+
+  if (el.type === 'stickynote') {
+    const label = el.text?.trim()
+    const labelSvg = label
+      ? textBlockSvg(label, { x: 12, y: 12, width: Math.max(el.width - 24, 20), height: Math.max(el.height - 24, 20) }, {
+          ...el,
+          textAlign: el.textAlign ?? 'center',
+          verticalAlign: el.verticalAlign ?? 'middle',
+        })
+      : ''
+    return `<g opacity="${opacity}" transform="${transform}"><rect x="0" y="0" width="${el.width}" height="${el.height}" rx="6" fill="${hasFill(el) ? el.backgroundColor : '#ffec99'}" stroke="${el.strokeColor}" stroke-width="1" />${labelSvg}</g>`
   }
 
   if (el.type === 'rectangle' || el.type === 'diamond' || el.type === 'ellipse') {
