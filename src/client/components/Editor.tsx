@@ -190,6 +190,17 @@ const DARK_CANVAS_DEFAULT = '#1c1917'
 const LIGHT_STROKE_DEFAULT = '#1e1e1e'
 const DARK_STROKE_DEFAULT = '#e5e5e5'
 
+/** Merge saved elements with the current defaults, and give text boxes that
+ *  were saved nearly empty a workable width again. */
+function prepareElements(list: SceneElement[], theme: 'light' | 'dark'): SceneElement[] {
+  const background = theme === 'dark' ? DARK_CANVAS_DEFAULT : LIGHT_CANVAS_DEFAULT
+  return list.map((el) => {
+    const next = { ...newElement(el.type), ...el }
+    if (next.type === 'text' && next.width < 40) next.width = 220
+    return adaptiveInk(next, background)
+  })
+}
+
 /** Live design-token colour. Components never hard-code a theme colour:
  *  they read it here, so one token change restyles every drawing aid. */
 function tokenColor(name: string): string {
@@ -465,12 +476,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         if (token) {
           const data = await api.publicScene(token)
           if (!live) return
-          setElements(
-            data.scene.content.elements.map((el) => {
-              const next = { ...newElement(el.type), ...el }
-              return adaptiveInk(next, theme === 'dark' ? DARK_CANVAS_DEFAULT : LIGHT_CANVAS_DEFAULT)
-            }),
-          )
+          setElements(prepareElements(data.scene.content.elements, theme))
           setTitle(data.scene.title)
           setReadOnly(data.permission !== 'edit')
           setVersion(data.scene.version)
@@ -488,10 +494,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           if (!live) return
           setElements(
             data.scene.content.elements.length
-              ? data.scene.content.elements.map((el) => {
-                  const next = { ...newElement(el.type), ...el }
-                  return adaptiveInk(next, theme === 'dark' ? DARK_CANVAS_DEFAULT : LIGHT_CANVAS_DEFAULT)
-                })
+              ? prepareElements(data.scene.content.elements, theme)
               : templateWelcome().map((el) => adaptiveInk(el, theme === 'dark' ? DARK_CANVAS_DEFAULT : LIGHT_CANVAS_DEFAULT)),
           )
           setTitle(data.scene.title)
@@ -845,7 +848,9 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       }
       commit([...elementsRef.current, base])
       setSelected([base.id])
-      gestureRef.current = { kind: 'draw', start: point, id: base.id }
+      // A text box is placed with a click, not dragged out. Starting a draw
+      // gesture here would resize it to the pointer movement (often 0 wide).
+      if (type !== 'text') gestureRef.current = { kind: 'draw', start: point, id: base.id }
       return base
     },
     [commit, grid],
@@ -860,12 +865,19 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     const el = elementsRef.current.find((item) => item.id === id)
     if (!el) return
     const fontSize = el.fontSize ?? 20
-    const width = el.type === 'text' ? Math.max(el.width, 80) : el.width
+    const width = el.type === 'text' ? (el.width < 40 ? 220 : el.width) : el.width
     const lines = wrapText(text, Math.max(width - 16, fontSize * 2), el)
     const height = Math.max(fontSize * 1.4, lines.length * fontSize * (el.lineHeight ?? 1.25))
     commit(
       elementsRef.current.map((item) =>
-        item.id === id ? { ...item, text, height: item.type === 'text' ? height : item.height } : item,
+        item.id === id
+          ? {
+              ...item,
+              text,
+              height: item.type === 'text' ? height : item.height,
+              width: item.type === 'text' ? width : item.width,
+            }
+          : item,
       ),
       false,
     )
@@ -888,6 +900,9 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     (event: React.PointerEvent<HTMLDivElement>) => {
       if (presenting) return
       if (event.button === 2) return
+      // A click inside the text editor only moves the caret. Without this the
+      // canvas would end the edit and the box would close as you click it.
+      if ((event.target as HTMLElement | null)?.tagName === 'TEXTAREA') return
       const world = toWorld(event.clientX, event.clientY)
       cursorRef.current = world
       try {
@@ -1060,6 +1075,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       if (tool === 'text') {
         const el = createElementAt('text', world)
         beginTextEdit(el)
+        setTool('select')
         return
       }
       createElementAt(tool, world)
@@ -1151,6 +1167,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         const start = gesture.start
         const next = elementsRef.current.map((el) => {
           if (el.id !== gesture.id) return el
+          // Text keeps its own size; it is placed with a click.
+          if (el.type === 'text') return el
           if (el.type === 'arrow' || el.type === 'line') {
             let end = { x: world.x - start.x, y: world.y - start.y }
             if (event.shiftKey) {
@@ -2139,6 +2157,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           }}
           onDoubleClick={(e) => {
             if (readOnly) return
+            if ((e.target as HTMLElement | null)?.tagName === 'TEXTAREA') return
             const world = toWorld(e.clientX, e.clientY)
             const target = elementAt(elementsRef.current, world, view.zoom)
             if (target && target.type !== 'arrow') beginTextEdit(target)
