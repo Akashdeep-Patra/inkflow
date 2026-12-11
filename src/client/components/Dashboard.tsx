@@ -811,9 +811,9 @@ export function Dashboard({
             ) : (
               <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
                 {packs.map((item) => (
-                  <Card key={item.id} className="relative flex flex-col overflow-hidden rounded-[14px] border border-line bg-card shadow-sm transition-[transform,border-color,box-shadow] duration-150 hover:-translate-y-px hover:border-accent-soft hover:shadow-[0_12px_30px_-18px_rgba(42,35,24,0.18)] [&_.pack-thumb]:h-[132px] [&_.pack-thumb]:w-full [&_.pack-thumb]:rounded-t-[14px] [&_.pack-thumb]:rounded-b-none [&_.pack-thumb]:border-b [&_.pack-thumb]:border-line">
+                  <Card key={item.id} className="relative flex flex-col overflow-hidden rounded-[14px] border border-line bg-card p-0 shadow-sm transition-[transform,border-color,box-shadow] duration-150 hover:-translate-y-px hover:border-accent-soft hover:shadow-[0_12px_30px_-18px_rgba(42,35,24,0.18)]">
                     <div
-                      className="grid h-10 w-[54px] flex-[0_0_auto] place-items-center overflow-hidden rounded-md bg-surface [&_svg]:block [&_svg]:size-full"
+                      className="grid h-[132px] w-full flex-[0_0_auto] place-items-center overflow-hidden border-b border-line bg-preview-paper p-3 [&_svg]:block [&_svg]:size-full"
                       title={`Preview of ${item.name}`}
                       dangerouslySetInnerHTML={{
                         __html: renderSceneSvg(item.elements, { background: 'transparent' }).svg,

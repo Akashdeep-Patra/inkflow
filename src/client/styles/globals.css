@@ -61,6 +61,7 @@
   --color-side-chip: var(--side-chip);
   --color-side-chip-foreground: var(--side-chip-fg);
   --color-canvas: var(--canvas-bg);
+  --color-preview-paper: var(--preview-paper);
   --color-fill-default: var(--fill-default);
   --color-embed-frame: var(--embed-frame);
   --color-laser: var(--laser);
@@ -98,6 +99,9 @@
   --surface: #f6efe4;
   /* Canvas colour of the editor. The card picture uses the same colour. */
   --canvas-bg: #ffffff;
+  /* Picture backdrop for shape and scene previews. It stays light in both
+     themes, so a dark drawing on a light page stays readable. */
+  --preview-paper: #faf7f1;
   --sidebar: #efe6d8;
   --hover: #f0e9dd;
   --elevated: #ffffff;
@@ -155,6 +159,8 @@ body.theme-dark {
   --paper: #1c1917;
   --surface: #0c0a09;
   --canvas-bg: #121212;
+  /* Dimmer page so the preview does not glow next to dark cards. */
+  --preview-paper: #e9e3d7;
   --sidebar: var(--elevated);
   --hover: #231f1c;
   --elevated: #1c1917;

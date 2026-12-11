@@ -2419,7 +2419,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   {libraries.map((item) => (
                     <div key={item.id} className="flex w-full items-center gap-2 rounded-[10px] border border-line bg-paper p-1.5 text-left hover:border-accent focus-visible:border-accent">
                       <button
-                        className="grid h-10 w-[54px] flex-[0_0_auto] place-items-center overflow-hidden rounded-md bg-surface [&_svg]:block [&_svg]:size-full"
+                        className="grid h-10 w-[54px] flex-[0_0_auto] place-items-center overflow-hidden rounded-md bg-preview-paper p-1 [&_svg]:block [&_svg]:size-full"
                         aria-label={`Insert ${item.name}`}
                         title={`Insert ${item.name}`}
                         onClick={() => insertPack(item)}
