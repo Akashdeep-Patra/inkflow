@@ -1,7 +1,6 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
-import type { Session, WorkspaceData } from '@/shared/types'
-import { api, setWorkspace } from '@/client/api'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { useDashboardStore } from '@/client/store/dashboard'
 import { EditorSkeleton } from '@/client/components/Skeleton'
 import { DesktopOnly, isPhoneOrTablet } from '@/client/components/DesktopOnly'
 
@@ -17,31 +16,24 @@ export const Route = createFileRoute('/scene/$sceneId')({
 function SceneRoute() {
   const { sceneId } = Route.useParams()
   const navigate = useNavigate()
-  const [session] = useState<Session | null>({ user: { sub: 'local', name: 'Local' }, mode: 'local', database: true })
-  const [data, setData] = useState<WorkspaceData | null>(null)
-  const [error, setError] = useState('')
+  const session = useDashboardStore((state) => state.session)
+  const data = useDashboardStore((state) => state.data)
+  const load = useDashboardStore((state) => state.load)
+  const refresh = useDashboardStore((state) => state.refresh)
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
-
-  const refresh = useCallback(async () => {
-    try {
-      const workspace = await api.workspace()
-      setData(workspace)
-      setWorkspace(workspace.workspace.id)
-      setError('')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load your workspace.')
-    }
-  }, [])
+  const saveTimer = useRef<number | null>(null)
 
   const isDesktop = typeof window !== 'undefined' && !isPhoneOrTablet()
 
-  // The editor loads the scene itself; workspace data is context only.
-  // Fetch it lazily so a slow workspace never blocks the canvas. This must
-  // stay above the early returns below so the hook order never changes.
+  // The store keeps one copy of the workspace for the shell and the editor.
+  // Load it only if a direct link skipped the dashboard.
   useEffect(() => {
-    if (!data && !error) void refresh()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!data) void load()
+  }, [data, load])
+
+  useEffect(() => () => {
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
   }, [])
 
   if (!mounted) return <EditorSkeleton />
@@ -52,24 +44,19 @@ function SceneRoute() {
     <Suspense fallback={<EditorSkeleton />}>
       <Editor
         sceneId={sceneId}
-        session={session ?? { user: null, mode: 'freebuff', database: true }}
+        session={session}
         workspace={data}
         onExit={() => {
+          // The editor edits the scene; refresh first so the sidebar counts and
+          // the card picture are current when the dashboard shows again.
           void navigate({ to: '/' })
           void refresh()
         }}
-        onSceneChanged={(scene: { id: string }) =>
-          setData((current) =>
-            current
-              ? {
-                  ...current,
-                  scenes: current.scenes.map((item) =>
-                    item.id === scene.id ? { ...item, ...(scene as object) } : item,
-                  ),
-                }
-              : current,
-          )
-        }
+        onSceneChanged={() => {
+          // Save events arrive in bursts while typing.
+          if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+          saveTimer.current = window.setTimeout(() => void refresh(), 400)
+        }}
       />
     </Suspense>
   )
