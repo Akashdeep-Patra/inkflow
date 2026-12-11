@@ -276,6 +276,8 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
     if (closed || ended) return
     try {
       if (!isRetry || !ticket) ticket = await joinLiveSession(opts.token, opts.name, opts.keyPair)
+      // A StrictMode remount, or an early close, must not open a second socket.
+      if (closed || ended) return
       const keyText = publicKeyText(ticket.keyPair.publicKey)
       socket = openSessionSocket(opts.token, ticket.ticket, ticket.peerId, keyText)
       socket.onmessage = (event) => {
