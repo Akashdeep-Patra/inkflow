@@ -119,6 +119,10 @@ export type SceneMeta = {
   favorite: boolean
   thumbnail: string | null
   elementCount: number
+  /** Live artwork for the card preview. Local mode always sends it (the
+      workspace load already reads every scene); the server path sends
+      none, and cards fall back to the stored thumbnail picture. */
+  elements?: SceneElement[]
   version: number
   createdAt: number
   updatedAt: number

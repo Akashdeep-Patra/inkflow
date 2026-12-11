@@ -93,7 +93,10 @@ export const api = {
     const scenes = await Promise.all(
       i.scenes.map(async (m) => {
         const content = (await (await storage()).loadScene(m.id)) ?? { elements: [], appState: {} }
-        return { ...m, content }
+        // Keep the artwork on the card data: the dashboard preview paints
+        // it live, so scene cards and shape pack cards share one painter
+        // and neither can go stale when the theme changes.
+        return { ...m, elements: content.elements }
       }),
     )
     const libraries = await (await storage()).loadLibrary()
@@ -107,7 +110,7 @@ export const api = {
       members: [{ sub: 'local', name: 'Local', email: null, role: 'owner', createdAt: Date.now() }],
       invites: [],
       collections,
-      scenes: scenes.map(({ content, ...m }) => m as SceneMeta),
+      scenes: scenes as SceneMeta[],
       libraries,
       settings: i.settings,
     }

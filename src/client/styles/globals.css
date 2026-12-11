@@ -61,7 +61,7 @@
   --color-side-chip: var(--side-chip);
   --color-side-chip-foreground: var(--side-chip-fg);
   --color-canvas: var(--canvas-bg);
-  --color-preview-paper: var(--preview-paper);
+  --color-preview-paper: var(--canvas-bg);
   --color-fill-default: var(--fill-default);
   --color-embed-frame: var(--embed-frame);
   --color-laser: var(--laser);
@@ -113,8 +113,8 @@
   --surface: #fbf3e4;
   /* Canvas colour of the editor. The card picture uses the same colour. */
   --canvas-bg: #fffdf7;
-  /* Picture backdrop for shape and scene previews. It stays light in both
-     themes, so a dark drawing on a light page stays readable. */
+  /* Legacy token kept for stored data only. Card previews paint on the
+     theme canvas colour (--canvas-bg) instead, so they follow the theme. */
   --preview-paper: #fff8e8;
   --sidebar: #fcf2e0;
   --hover: #f8ead5;
@@ -175,7 +175,8 @@ body.theme-dark {
   --paper: #1c1917;
   --surface: #0c0a09;
   --canvas-bg: #121212;
-  /* Dimmer page so the preview does not glow next to dark cards. */
+  /* Legacy token kept for stored data only. Card previews paint on the
+     theme canvas colour (--canvas-bg) instead. */
   --preview-paper: #e9e3d7;
   --sidebar: var(--elevated);
   --hover: #231f1c;

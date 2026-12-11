@@ -68,6 +68,7 @@ import { useTheme } from '../lib/useTheme'
 import { useBooleanPreference, useStringPreference } from '../lib/hooks'
 import { kindForMessage, useSnackbarStore } from '../store/snackbar'
 import { Icon } from './Icon'
+import { ScenePreview } from './ScenePreview'
 import { IconButton } from './IconButton'
 import { CommandPalette, type Command } from './CommandPalette'
 import { EditorSkeleton } from './Skeleton'
@@ -2488,14 +2489,16 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   {libraries.map((item) => (
                     <div key={item.id} className="flex w-full items-center gap-2 rounded-[10px] border border-line bg-paper p-1.5 text-left hover:border-accent focus-visible:border-accent">
                       <button
-                        className="grid h-10 w-[54px] flex-[0_0_auto] place-items-center overflow-hidden rounded-md bg-preview-paper p-1 [&_svg]:block [&_svg]:size-full"
+                        className="grid h-10 w-[54px] flex-[0_0_auto] place-items-center overflow-hidden rounded-md bg-canvas p-1"
                         aria-label={`Insert ${item.name}`}
                         title={`Insert ${item.name}`}
                         onClick={() => insertPack(item)}
-                        dangerouslySetInnerHTML={{
-                          __html: renderSceneSvg(item.elements, { background: 'transparent' }).svg,
-                        }}
-                      />
+                      >
+                        <ScenePreview
+                          elements={item.elements}
+                          className="grid size-full place-items-center [&_svg]:block [&_svg]:size-full"
+                        />
+                      </button>
                       <button className="flex min-w-0 flex-[1_1_auto] flex-col items-start gap-px p-0 text-left" onClick={() => insertPack(item)} title={`Insert ${item.name}`}>
                         <span className="max-w-full overflow-hidden text-xs font-semibold whitespace-nowrap text-ellipsis">{item.name}</span>
                         <span className="text-[10.5px] text-muted">

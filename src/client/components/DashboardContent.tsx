@@ -4,7 +4,7 @@ import { useDashboardStore } from '../store/dashboard'
 import { useShellStore } from '../store/shell'
 import { canEdit, relativeTime, useOpenScene, viewFromPath } from '../lib/dashboardView'
 import { useTheme } from '../lib/useTheme'
-import { renderSceneSvg } from '../lib/render'
+import { ScenePreview } from './ScenePreview'
 import type { Theme } from '../lib/theme'
 import { Icon } from './Icon'
 import { Input } from './Input'
@@ -164,8 +164,14 @@ export function DashboardContent() {
             <div className="grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-4">
               {scenes.map((scene) => (
                 <Card key={scene.id} className="group relative overflow-hidden rounded-[14px] border border-line bg-card shadow-sm transition-[transform,border-color,box-shadow] duration-150 hover:-translate-y-px hover:border-accent-soft hover:shadow-[0_12px_30px_-18px_rgba(42,35,24,0.18)]">
-                  <button className="relative block aspect-[16/10] w-full overflow-hidden rounded-t-[14px] bg-preview-paper p-0 leading-[0]" onClick={() => openScene(scene.id)} title={`Open ${scene.title}`}>
-                    {scene.thumbnail ? (
+                  <button className="relative block aspect-[16/10] w-full overflow-hidden rounded-t-[14px] bg-canvas p-0 leading-[0]" onClick={() => openScene(scene.id)} title={`Open ${scene.title}`}>
+                    {scene.elements && scene.elements.length > 0 ? (
+                      <ScenePreview
+                        key={`${scene.id}-${thumbTick}`}
+                        elements={scene.elements}
+                        className="absolute inset-0 [&_svg]:block [&_svg]:size-full"
+                      />
+                    ) : scene.thumbnail ? (
                       <img key={`${scene.id}-${thumbTick}`} src={scene.thumbnail} alt="" className="absolute inset-0 size-full object-cover" />
                     ) : (
                       <span className="absolute inset-0 grid place-items-center text-muted"><Icon name="flow" size={28} /></span>
@@ -296,12 +302,10 @@ export function DashboardContent() {
             <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
               {packs.map((item) => (
                 <Card key={item.id} className="relative flex flex-col overflow-hidden rounded-[14px] border border-line bg-card p-0 shadow-sm transition-[transform,border-color,box-shadow] duration-150 hover:-translate-y-px hover:border-accent-soft hover:shadow-[0_12px_30px_-18px_rgba(42,35,24,0.18)]">
-                  <div
-                    className="grid h-[132px] w-full flex-[0_0_auto] place-items-center overflow-hidden border-b border-line bg-preview-paper p-3 [&_svg]:block [&_svg]:size-full"
+                  <ScenePreview
+                    elements={item.elements}
+                    className="grid h-[132px] w-full flex-[0_0_auto] place-items-center overflow-hidden border-b border-line bg-canvas p-3 [&_svg]:block [&_svg]:size-full"
                     title={`Preview of ${item.name}`}
-                    dangerouslySetInnerHTML={{
-                      __html: renderSceneSvg(item.elements, { background: 'transparent' }).svg,
-                    }}
                   />
                   <CardContent className="flex items-center gap-2 px-3.5 py-3">
                     <div className="flex min-w-0 flex-[1_1_auto] flex-col items-start gap-px p-0 text-left">
