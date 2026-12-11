@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import type { Session, WorkspaceData } from '@/shared/types'
 import { api, setWorkspace } from '@/client/api'
-import { DashboardSkeleton, EditorSkeleton } from '@/client/components/Skeleton'
+import { EditorSkeleton } from '@/client/components/Skeleton'
 import { DesktopOnly, isPhoneOrTablet } from '@/client/components/DesktopOnly'
 
 const Editor = lazy(() =>

@@ -1,6 +1,6 @@
 import type { StorageProvider, IndexData } from './types'
 import type { Comment, LibraryItem, Scene, SceneContent } from '../../shared/types'
-import { DEFAULT_SETTINGS, DEFAULT_WORKSPACE, normalizeIndex } from './normalize'
+import { DEFAULT_SETTINGS, normalizeIndex } from './normalize'
 
 const DB_NAME = 'inkflow'
 const DB_VERSION = 1

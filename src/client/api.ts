@@ -10,6 +10,7 @@ import type {
   SceneMeta,
   Session,
   ShareLink,
+  Workspace,
   WorkspaceData,
   WorkspaceSettings,
 } from '../shared/types'
@@ -55,13 +56,28 @@ export class ApiError extends Error {
   }
 }
 
-function newId() {
-  return (crypto as any).randomUUID ? crypto.randomUUID() : `id-${Date.now()}-${Math.random().toString(36).slice(2)}`
+/** Inputs the API accepts, so callers cannot pass a wrong shape. */
+type WorkspacePatch = {
+  name?: string
+  theme?: WorkspaceSettings['theme']
+  gridSize?: number | null
 }
+type NewSceneInput = {
+  title?: string
+  collectionId?: string | null
+  thumbnail?: string | null
+  content?: SceneContent
+}
+type ScenePatch = Partial<Pick<SceneMeta, 'title' | 'favorite' | 'collectionId' | 'thumbnail' | 'version'>> & {
+  content?: SceneContent
+}
+type NewCommentInput = { body: string; x: number; y: number; elementId?: string | null }
+type CommentPatch = { resolved?: boolean; body?: string }
+type LibraryInput = { name: string; elements: LibraryItem['elements'] }
 
-function toSceneMeta(s: Scene): SceneMeta {
-  const { content, ...meta } = s
-  return { ...meta, elementCount: s.content?.elements?.length ?? 0 }
+function newId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  return `id-${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
 export const api = {
@@ -96,7 +112,7 @@ export const api = {
       settings: i.settings,
     }
   },
-  updateWorkspace: async (patch: any) => {
+  updateWorkspace: async (patch: WorkspacePatch) => {
     const i = await idx()
     const activeId = getWorkspace() ?? i.workspace.id
     const w = i.workspaces.find((x) => x.id === activeId) ?? i.workspace
@@ -111,7 +127,7 @@ export const api = {
   },
   createWorkspace: async (name: string) => {
     const i = await idx()
-    const w: any = { id: newId(), name: name.trim() || 'New workspace', ownerSub: 'local', role: 'owner' }
+    const w: Workspace = { id: newId(), name: name.trim() || 'New workspace', ownerSub: 'local', role: 'owner' }
     i.workspaces.push(w)
     await saveIdx(i)
     return { workspace: w }
@@ -129,7 +145,7 @@ export const api = {
     const scene: Scene = { ...meta, content } as Scene
     return { scene, canEdit: true }
   },
-  createScene: async (body: any) => {
+  createScene: async (body: NewSceneInput) => {
     const i = await idx()
     const s = await storage()
     const id = newId()
@@ -155,7 +171,7 @@ export const api = {
     await saveIdx(i)
     return { scene }
   },
-  updateScene: async (id: string, body: any) => {
+  updateScene: async (id: string, body: ScenePatch) => {
     const i = await idx()
     const s = await storage()
     const meta = i.scenes.find((m) => m.id === id)
@@ -233,7 +249,7 @@ export const api = {
     const comments = await s.loadComments(sceneId)
     return { comments }
   },
-  addComment: async (sceneId: string, body: any) => {
+  addComment: async (sceneId: string, body: NewCommentInput) => {
     const s = await storage()
     const c: Comment = {
       id: newId(),
@@ -251,7 +267,7 @@ export const api = {
     await s.saveComment(c)
     return { comment: c }
   },
-  updateComment: async (id: string, body: any) => {
+  updateComment: async (id: string, body: CommentPatch) => {
     const s = await storage()
     // find comment by scanning; need sceneId unknown. We'll search all? Simplify: require caller passes? API signature only id.
     // We'll load comments for all scenes? Instead, store comments globally in index? Fallback: scan scenes.
@@ -322,7 +338,7 @@ export const api = {
     cachedIndex = restored
     return { ok: true, scenes: payload.scenes.length }
   },
-  saveLibrary: async (body: any) => {
+  saveLibrary: async (body: LibraryInput) => {
     const s = await storage()
     const item: LibraryItem = { id: newId(), name: body.name, elements: body.elements, createdAt: Date.now() }
     await s.saveLibrary(item)
@@ -333,7 +349,7 @@ export const api = {
     await s.deleteLibrary(id)
     return { ok: true }
   },
-  invite: async (email?: string, role?: string) => ({ invite: { id: newId(), email: email ?? '', role: (role as any) ?? 'member', code: '', createdAt: Date.now() } }),
+  invite: async (email?: string, role?: Invite['role']) => ({ invite: { id: newId(), email: email ?? '', role: role ?? 'member', code: '', createdAt: Date.now() } }),
   removeMember: async (_sub?: string) => ({ ok: true }),
   apiKeys: async () => ({ keys: [] as ApiKeyInfo[] }),
   createApiKey: async (name?: string) => ({ key: { id: newId(), name: name ?? '', secret: '' } }),

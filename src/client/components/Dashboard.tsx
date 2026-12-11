@@ -6,7 +6,7 @@ import type { LibraryItem, SceneMeta, Session, WorkspaceData } from '../../share
 import { api } from '../api'
 import { download, renderSceneSvg, sceneThumbnail } from '../lib/render'
 import { backupFileName, backupToZip, parseBackupFromFolder, parseBackupZip, type BackupPayload } from '../lib/backup'
-import { canvasBackground, setTheme, type Theme } from '../lib/theme'
+import { canvasBackground, type Theme } from '../lib/theme'
 import { useTheme } from '../lib/useTheme'
 import { getPreferences, setPreferences } from '../lib/preferences'
 import { useBooleanPreference } from '../lib/hooks'
@@ -14,16 +14,14 @@ import { Icon } from './Icon'
 import { WelcomeTour } from './WelcomeTour'
 import { GuidedTour } from './GuidedTour'
 import type { TourStep } from './GuidedTour'
-import { Select, type SelectOption } from './Select'
+import { Select } from './Select'
 import { CommandPalette, type Command } from './CommandPalette'
 import { Menu } from './Menu'
 import { Input } from './Input'
 import { Tooltip } from './Tooltip'
 import { Card, CardContent } from './Card'
-import { Banner } from './Banner'
 import { Button } from './ui/button'
 import { IconButton } from './ui/icon-button'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
 import { Modal } from './ui/modal'
 import { Avatar, AvatarFallback } from './ui/avatar'
 
@@ -65,13 +63,9 @@ export function Dashboard({
   const [collectionQuery, setCollectionQuery] = useState('')
   const [packQuery, setPackQuery] = useState('')
   const [renamingCollection, setRenamingCollection] = useState<{ id: string; name: string } | null>(null)
-  const [sceneMenu, setSceneMenu] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
-  const [inviteEmail, setInviteEmail] = useState('')
-  const [inviteRole, setInviteRole] = useState('member')
-  const [apiKeys, setApiKeys] = useState<Array<{ id: string; name: string; prefix: string; secret?: string }>>([])
-  const [newKeyName, setNewKeyName] = useState('My key')
-  const [logs, setLogs] = useState<Array<{ id: string; actorName: string; action: string; target: string; createdAt: number }>>([])
+  const [, setApiKeys] = useState<Array<{ id: string; name: string; prefix: string; secret?: string }>>([])
+  const [, setLogs] = useState<Array<{ id: string; actorName: string; action: string; target: string; createdAt: number }>>([])
   // Settings draft. Name and grid are workspace settings (IndexedDB).
   // Theme is NOT kept here: it lives only in the live theme store
   // (useTheme / setTheme), so this form can never show a stale value.
@@ -624,10 +618,26 @@ export function Dashboard({
             {scenes.length === 0 ? (
               <div className="rounded-[18px] border border-dashed border-line bg-paper px-5 py-[60px] text-center [&_h2]:mb-1.5 [&_h2]:text-xl [&_p]:mb-[18px] [&_p]:text-[13.5px]">
                 <span className="mb-3.5 inline-grid size-[78px] place-items-center rounded-[22px] bg-accent-soft text-accent">
-                  <Icon name="flow" size={40} />
+                  <Icon name={query ? 'search' : view.kind === 'favorites' ? 'star' : 'flow'} size={40} />
                 </span>
-                <h2>{query ? 'No scenes match your search' : 'Draw your first idea'}</h2>
-                <p className="text-muted">Create a scene, add shapes, and export to share.</p>
+                <h2>
+                  {query
+                    ? 'No scenes match your search'
+                    : view.kind === 'favorites'
+                      ? 'No favorites yet'
+                      : view.kind === 'collection'
+                        ? 'This collection is empty'
+                        : 'Draw your first idea'}
+                </h2>
+                <p className="text-muted">
+                  {query
+                    ? 'Try another word, or clear the search.'
+                    : view.kind === 'favorites'
+                      ? 'Star a scene to keep it here.'
+                      : view.kind === 'collection'
+                        ? 'Move a scene into this collection from the scene menu.'
+                        : 'Create a scene, add shapes, and export to share.'}
+                </p>
                 {canEdit(data.workspace.role) && (
                   <Button onClick={() => void createScene()}><Icon name="plus" /> New scene</Button>
                 )}

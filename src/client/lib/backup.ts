@@ -21,14 +21,6 @@ export type BackupManifest = {
   counts: { scenes: number; comments: number; libraries: number }
 }
 
-const LEGACY_PREF_KEYS = [
-  'excalidraw.theme',
-  'excalidraw.workspace',
-  'inkflow.showProperties',
-  'inkflow.lastMoreTool',
-  'inkflow.tourSeen',
-  'inkflow.guidedTourSeen',
-]
 const ROOT = 'inkflow/'
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()

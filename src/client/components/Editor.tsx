@@ -10,13 +10,11 @@ import type {
   SceneMeta,
   Session,
   StrokeStyle,
-  Theme,
   WorkspaceData,
 } from '../../shared/types'
 import { api, ApiError } from '../api'
 import {
   BACKGROUND_COLORS,
-  OPACITY_STEPS,
   STROKE_COLORS,
   newElement,
   templateFlow,
@@ -28,10 +26,8 @@ import {
   elementBounds,
   elementsInBounds,
   handleAt,
-  hitElement,
   nearestShape,
   normalizeBox,
-  pointInBounds,
   resizeArrowPoint,
   resizeElement,
   snapToGrid,
@@ -39,12 +35,11 @@ import {
 } from '../lib/geometry'
 import { download, renderElement, renderSceneSvg, sceneThumbnail, wrapText } from '../lib/render'
 import { copyImageToClipboard, exportJson, exportJpeg, exportPdf, exportPng, exportSvg, exportWebp, slideGroups } from '../lib/export'
-import { parseMermaid, textToDiagram, wireframeToCode } from '../lib/diagram'
+import { parseMermaid, wireframeToCode } from '../lib/diagram'
 import { ColorPicker } from './ColorPicker'
 import {
   Check,
   ChevronDown,
-  Keyboard,
   Lock,
   Map as MapIcon,
   Menu as MenuIcon,
@@ -86,6 +81,7 @@ import {
   DialogTitle,
 } from './ui/dialog'
 import { Modal } from './ui/modal'
+import { Toggle } from './ui/toggle'
 import { Button } from './ui/button'
 import { Tooltip } from './Tooltip'
 
@@ -193,9 +189,6 @@ const LIGHT_CANVAS_DEFAULT = '#ffffff'
 const DARK_CANVAS_DEFAULT = '#1c1917'
 const LIGHT_STROKE_DEFAULT = '#1e1e1e'
 const DARK_STROKE_DEFAULT = '#e5e5e5'
-
-const HAND_FONT_FALLBACK =
-  "Caveat, Virgil, 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', cursive"
 
 /** Live design-token colour. Components never hard-code a theme colour:
  *  they read it here, so one token change restyles every drawing aid. */
@@ -412,7 +405,6 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   }, [])
   const [docsOpen, setDocsOpen] = useState(false)
   const [presenting, setPresenting] = useState<{ slides: SceneElement[][]; index: number } | null>(null)
-  const [libraryOpen, setLibraryOpen] = useState(true)
   const [editing, setEditing] = useState<{ id: string; value: string } | null>(null)
   const [rubber, setRubber] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
   const [laser, setLaser] = useState<Array<{ x: number; y: number }>>([])
@@ -1828,14 +1820,16 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     <div className="flex flex-row items-center gap-0.5" role="toolbar" aria-label="Tools">
       {PRIMARY_TOOLS.map((def) => (
         <Tooltip key={def.id} label={`${def.label} (${def.shortcut})`} side="bottom">
-          <button
-            className={`grid size-8 shrink-0 place-items-center rounded-md text-foreground transition-colors hover:bg-hover${tool === def.id ? ' bg-accent-soft text-accent' : ''}`}
+          <Toggle
+            pressed={tool === def.id}
+            onPressedChange={(next) => {
+              if (next) activateTool(def.id)
+            }}
             aria-label={def.label}
-            aria-pressed={tool === def.id}
-            onClick={() => activateTool(def.id)}
+            className={`size-8 min-w-8 rounded-md px-0 text-foreground${tool === def.id ? ' bg-accent-soft text-accent-strong' : ''}`}
           >
             <def.icon size={18} strokeWidth={1.7} />
-          </button>
+          </Toggle>
         </Tooltip>
       ))}
       <div className="mx-[3px] my-1 w-px self-stretch bg-line" />
@@ -1849,17 +1843,18 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           return (
             <div className={`flex items-center gap-0${open ? 'open' : ''}`}>
               <Tooltip label={`${Last.label} (${Last.shortcut})`} side="bottom">
-                <button
-                  className={`grid size-8 shrink-0 place-items-center rounded-md rounded-r-none text-foreground transition-colors hover:bg-hover${tool === lastMoreTool ? ' bg-accent-soft text-accent' : ''}`}
-                  aria-label={Last.label}
-                  aria-pressed={tool === lastMoreTool}
-                  onClick={() => {
+                <Toggle
+                  pressed={tool === lastMoreTool}
+                  onPressedChange={(next) => {
+                    if (!next) return
                     activateTool(lastMoreTool)
                     setMoreOpen(false)
                   }}
+                  aria-label={Last.label}
+                  className={`size-8 min-w-8 rounded-md rounded-r-none px-0 text-foreground${tool === lastMoreTool ? ' bg-accent-soft text-accent-strong' : ''}`}
                 >
                   <Last.icon size={18} strokeWidth={1.7} />
-                </button>
+                </Toggle>
               </Tooltip>
               <button
                 className={`grid h-8 w-5 shrink-0 place-items-center rounded-l-none text-muted transition-colors hover:bg-hover${open ? ' bg-accent-soft text-accent' : ''}`}
@@ -2124,7 +2119,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             {!readOnly && (
               <>
                 <hr />
-                <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 text-destructive hover:bg-danger-soft hover:text-destructive" onClick={() => { runAction('deleteScene'); setMenuOpen(false) }}>
+                <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-destructive outline-none select-none hover:bg-danger-soft focus:bg-danger-soft data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('deleteScene'); setMenuOpen(false) }}>
                   <Icon name="trash" /> Delete scene
                 </button>
               </>
@@ -2196,7 +2191,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                 sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
                 tabIndex={-1}
               />
-              <span className="absolute inset-x-0 bottom-0 overflow-hidden bg-white/85 px-2 py-[3px] text-[10.5px] whitespace-nowrap text-ellipsis text-[#6b7280]">{el.embedUrl}</span>
+              <span className="absolute inset-x-0 bottom-0 overflow-hidden bg-white/85 px-2 py-[3px] text-[10.5px] whitespace-nowrap text-ellipsis text-muted">{el.embedUrl}</span>
             </div>
           )
         })}
@@ -2284,7 +2279,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               return (
                 <button
                   key={comment.id}
-                  className="absolute z-[14] grid size-[26px] -translate-x-1/2 -translate-y-full cursor-pointer place-items-center rounded-[50%_50%_50%_4px] border-2 border-white bg-[#f08c00] text-[11.5px] font-semibold text-white shadow-[0_4px_12px_-4px_rgba(0,0,0,0.35)] hover:bg-[#d97a00]"
+                  className="absolute z-[14] grid size-[26px] -translate-x-1/2 -translate-y-full cursor-pointer place-items-center rounded-[50%_50%_50%_4px] border-2 border-white bg-star text-[11.5px] font-semibold text-white shadow-[0_4px_12px_-4px_rgba(0,0,0,0.35)] transition-colors hover:bg-star/85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   style={{ left: spot.x, top: spot.y }}
                   title={comment.body}
                   onClick={(event) => {
@@ -2408,7 +2403,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                     { name: 'Process', kind: 'flow' },
                     { name: 'Welcome', kind: 'welcome' },
                   ].map((item) => (
-                    <button key={item.name} className="flex flex-col items-center gap-1.5 rounded-[10px] border border-line bg-surface px-2 py-3.5 text-[11.5px] text-[#505096] hover:border-accent dark:bg-elevated" onClick={() => applyTemplate(item.kind as 'flow' | 'welcome')}>
+                    <button key={item.name} className="flex flex-col items-center gap-1.5 rounded-[10px] border border-line bg-surface px-2 py-3.5 text-[11.5px] font-medium text-foreground transition-colors hover:border-accent hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:bg-elevated" onClick={() => applyTemplate(item.kind as 'flow' | 'welcome')}>
                       <Icon name={item.kind === 'flow' ? 'flow' : 'sparkles'} />
                       <span>{item.name}</span>
                     </button>
@@ -2438,7 +2433,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                       </button>
                       {!readOnly && (
                         <button
-                          className="grid size-[26px] flex-[0_0_auto] place-items-center rounded-md text-muted hover:bg-danger-soft hover:text-destructive"
+                          className="grid size-7 flex-[0_0_auto] place-items-center rounded-md text-muted transition-colors hover:bg-danger-soft hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                           title={`Delete ${item.name}`}
                           aria-label={`Delete ${item.name}`}
                           onClick={() => void deletePack(item)}
@@ -2658,7 +2653,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   <button className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md border border-line bg-paper px-2.5 text-xs whitespace-nowrap text-foreground shadow-sm transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => patchSelected({ locked: !selectedElements[0]?.locked })}>
                     <Icon name="lock" /> {selectedElements[0]?.locked ? 'Unlock' : 'Lock'}
                   </button>
-                  <button className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50 text-destructive hover:bg-danger-soft hover:text-destructive" onClick={deleteSelected}><Icon name="trash" /> Delete</button>
+                  <button className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md border border-line bg-paper px-2.5 text-xs whitespace-nowrap text-destructive shadow-sm transition-colors hover:bg-danger-soft disabled:pointer-events-none disabled:opacity-50" onClick={deleteSelected}><Icon name="trash" /> Delete</button>
                 </div>
               </>
             ) : (
@@ -2744,18 +2739,18 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         <div className="footer pointer-events-none absolute inset-x-3 bottom-3 z-[19] flex items-center gap-3 [&>*]:pointer-events-auto">
           <div className="flex items-center gap-0.5 rounded-[10px] border border-line bg-paper p-[3px] shadow-[0_8px_20px_-14px_rgba(20,20,40,0.3)]">
             <Tooltip label="Undo (Ctrl+Z)" side="top">
-              <button className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50" onClick={undo} disabled={!history.past.length} title="Undo (Ctrl+Z)">
+              <button className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50" onClick={undo} disabled={!history.past.length} title="Undo (Ctrl+Z)" aria-label="Undo">
                 <Undo2 size={16} />
               </button>
             </Tooltip>
             <Tooltip label="Redo (Ctrl+Shift+Z)" side="top">
-              <button className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50" onClick={redo} disabled={!history.future.length} title="Redo (Ctrl+Shift+Z)">
+              <button className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50" onClick={redo} disabled={!history.future.length} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
                 <Redo2 size={16} />
               </button>
             </Tooltip>
             <div className="relative flex items-center">
               <Tooltip label="Zoom out" side="top">
-                <button className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50" onClick={() => zoomTo(view.zoom / 1.2)} title="Zoom out"><Minus size={16} /></button>
+                <button className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50" onClick={() => zoomTo(view.zoom / 1.2)} title="Zoom out" aria-label="Zoom out"><Minus size={16} /></button>
               </Tooltip>
               <button
                 className="inline-flex h-8 min-w-[46px] items-center justify-center rounded-md px-1.5 text-[11.5px] tabular-nums text-muted transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -2767,7 +2762,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                 {Math.round(view.zoom * 100)}%
               </button>
               <Tooltip label="Zoom in" side="top">
-                <button className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50" onClick={() => zoomTo(view.zoom * 1.2)} title="Zoom in"><Plus size={16} /></button>
+                <button className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50" onClick={() => zoomTo(view.zoom * 1.2)} title="Zoom in" aria-label="Zoom in"><Plus size={16} /></button>
               </Tooltip>
               {zoomMenu && (
                 <div className="absolute bottom-[42px] left-[42px] flex min-w-[120px] flex-col rounded-[10px] border border-line bg-paper p-1 shadow-[0_12px_28px_-14px_rgba(0,0,0,0.3)] [&_button]:rounded-md [&_button]:px-[9px] [&_button]:py-1.5 [&_button]:text-left [&_button]:text-xs [&_button:hover]:bg-surface">
@@ -2779,7 +2774,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               )}
             </div>
             <Tooltip label="Toggle minimap (Alt+M)" side="top">
-              <button className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50" title="Toggle minimap (Alt+M)" onClick={() => setShowMinimap((value) => !value)}>
+              <button className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50" title="Toggle minimap (Alt+M)" aria-label="Toggle minimap" aria-pressed={showMinimap} onClick={() => setShowMinimap((value) => !value)}>
                 <MapIcon size={16} />
               </button>
             </Tooltip>

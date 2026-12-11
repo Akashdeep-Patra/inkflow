@@ -39,7 +39,6 @@ export function parseMermaid(source: string): SceneElement[] {
       for (let i = 0; i < parts.length; i += 2) {
         const raw = parts[i]?.trim() ?? ''
         const connector = parts[i + 1] ?? ''
-        const label = connector.includes('|') ? undefined : undefined
         let text = raw
         let shape: DiagramNode['shape'] = 'rect'
         const match = raw.match(/^([A-Za-z0-9_.-]+)\s*(.*)$/)
@@ -123,7 +122,7 @@ function layoutDiagram(
   const gapCross = 40
   const vertical = new Map<string, { x: number; y: number }>()
   let position = 0
-  for (const [level, column] of [...columns.entries()].sort((a, b) => a[0] - b[0])) {
+  for (const [, column] of [...columns.entries()].sort((a, b) => a[0] - b[0])) {
     const cross = column.length
     column.forEach((node, index) => {
       const x = horizontal ? position * (nodeWidth + gapMain) : index * (nodeWidth + gapCross)
