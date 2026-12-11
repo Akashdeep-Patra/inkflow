@@ -2,6 +2,7 @@ import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-r
 import { useEffect } from 'react'
 import { resolveInitialTheme, setTheme } from '@/client/lib/theme'
 import { handleStorageEvent } from '@/client/lib/preferences'
+import { SnackbarViewport } from '@/client/components/SnackbarViewport'
 import '@/client/styles/globals.css'
 
 /**
@@ -78,6 +79,7 @@ function RootDocument() {
       </head>
       <body>
         <Outlet />
+        <SnackbarViewport />
         <Scripts />
       </body>
     </html>

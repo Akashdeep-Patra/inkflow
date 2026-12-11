@@ -24,7 +24,6 @@ export function DashboardContent() {
   const query = useDashboardStore((state) => state.query)
   const busy = useDashboardStore((state) => state.busy)
   const error = useDashboardStore((state) => state.error)
-  const notice = useDashboardStore((state) => state.notice)
   const packQuery = useDashboardStore((state) => state.packQuery)
   const renaming = useDashboardStore((state) => state.renaming)
   const thumbTick = useDashboardStore((state) => state.thumbTick)
@@ -98,9 +97,6 @@ export function DashboardContent() {
     if (id) openScene(id)
   }
 
-  const noticeBar = notice ? (
-    <div role="status" aria-live="polite" className="fixed bottom-[74px] left-1/2 z-[120] flex -translate-x-1/2 rounded-full border border-foreground/80 bg-foreground px-4 py-[9px] text-xs font-medium whitespace-nowrap text-paper shadow-[0_12px_26px_-12px_rgba(0,0,0,0.5)]">{notice}</div>
-  ) : null
   const errorBar = error ? <p role="alert" className="rounded-[10px] border border-danger-soft bg-danger-soft px-3.5 py-2.5 text-[13px] text-destructive">{error}</p> : null
 
   return (
@@ -136,7 +132,6 @@ export function DashboardContent() {
           </header>
 
           {errorBar}
-          {noticeBar}
 
           {scenes.length === 0 ? (
             <div className="rounded-[18px] border border-dashed border-line bg-paper px-5 py-[60px] text-center [&_h2]:mb-1.5 [&_h2]:text-xl [&_p]:mb-[18px] [&_p]:text-[13.5px]">
@@ -285,7 +280,6 @@ export function DashboardContent() {
             </div>
           </header>
           {errorBar}
-          {noticeBar}
 
           {packs.length === 0 ? (
             <div className="rounded-[18px] border border-dashed border-line bg-paper px-5 py-[60px] text-center [&_h2]:mb-1.5 [&_h2]:text-xl [&_p]:mb-[18px] [&_p]:text-[13.5px]">
@@ -374,7 +368,6 @@ export function DashboardContent() {
             </div>
           </header>
           {errorBar}
-          {noticeBar}
           <div className="mb-[18px] rounded-[14px] border border-line bg-paper p-5 [&_h2]:mb-3.5 [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[15.5px] [&_input]:rounded-[9px] [&_input]:border [&_input]:border-line [&_input]:bg-paper [&_input]:px-2.5 [&_input]:py-2 [&_input]:text-[13px]">
             <h2>General</h2>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3.5 [&_label]:flex [&_label]:flex-col [&_label]:gap-[5px] [&_label]:text-xs [&_label]:text-muted">
@@ -492,7 +485,6 @@ export function DashboardContent() {
         </section>
       )}
 
-      {noticeBar}
     </>
   )
 }

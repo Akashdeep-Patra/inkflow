@@ -6,6 +6,7 @@ import { Textarea } from './ui/input'
 import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group'
 import { IconButton } from './ui/icon-button'
 import { Button } from './ui/button'
+import { snackbarError } from '../store/snackbar'
 
 export function CommentsPanel({
   sceneId,
@@ -59,7 +60,9 @@ export function CommentsPanel({
       update(fresh.comments)
       setBody('')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not add the comment.')
+      const text = e instanceof Error ? e.message : 'Could not add the comment.'
+      setError(text)
+      snackbarError(text)
     } finally {
       setBusy(false)
     }
@@ -70,7 +73,9 @@ export function CommentsPanel({
       const result = await api.updateComment(comment.id, { resolved: !comment.resolved })
       update(comments.map((item) => (item.id === comment.id ? result.comment : item)))
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not update the comment.')
+      const text = e instanceof Error ? e.message : 'Could not update the comment.'
+      setError(text)
+      snackbarError(text)
     }
   }
 
@@ -80,7 +85,9 @@ export function CommentsPanel({
       await api.deleteComment(comment.id)
       update(comments.filter((item) => item.id !== comment.id))
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not delete the comment.')
+      const text = e instanceof Error ? e.message : 'Could not delete the comment.'
+      setError(text)
+      snackbarError(text)
     }
   }
 

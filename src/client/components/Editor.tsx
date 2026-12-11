@@ -66,6 +66,7 @@ import { activeIsWritable, isWritableElement, overlayOpen, shouldBailCanvasKeys 
 import { canvasBackground, cssToken } from '../lib/theme'
 import { useTheme } from '../lib/useTheme'
 import { useBooleanPreference, useStringPreference } from '../lib/hooks'
+import { kindForMessage, useSnackbarStore } from '../store/snackbar'
 import { Icon } from './Icon'
 import { IconButton } from './IconButton'
 import { CommandPalette, type Command } from './CommandPalette'
@@ -429,7 +430,6 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const [zoomMenu, setZoomMenu] = useState(false)
   const [showMinimap, setShowMinimap] = useState(false)
   const [showProperties, setShowProperties] = useBooleanPreference('showProperties', true)
-  const [toast, setToast] = useState('')
 
   const elementsRef = useRef<SceneElement[]>([])
   const selectedRef = useRef<string[]>([])
@@ -465,8 +465,13 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   }, [])
 
   const flash = useCallback((message: string) => {
-    setToast(message)
-    window.setTimeout(() => setToast(''), 2400)
+    useSnackbarStore.getState().push(kindForMessage(message), message)
+  }, [])
+  const flashError = useCallback((message: string) => {
+    useSnackbarStore.getState().error(message)
+  }, [])
+  const flashSuccess = useCallback((message: string) => {
+    useSnackbarStore.getState().success(message)
   }, [])
 
   // ---- load ---------------------------------------------------------------
@@ -573,7 +578,9 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           }
         }
         setStatus('error')
-        setError(e instanceof Error ? e.message : 'Could not save.')
+        const saveError = e instanceof Error ? e.message : 'Could not save.'
+        setError(saveError)
+        useSnackbarStore.getState().error(`Could not save. ${saveError}`)
       }
     },
     [grid, onSceneChanged, readOnly, sceneId, theme, token, version],
@@ -722,7 +729,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const copySelected = useCallback(() => {
     clipboardRef.current = elementsRef.current.filter((el) => selectedRef.current.includes(el.id))
     localClipboard.current = JSON.stringify(clipboardRef.current)
-    flash('Copied.')
+    flashSuccess('Copied.')
   }, [flash])
 
   const pasteClipboard = useCallback(() => {
@@ -737,7 +744,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     }))
     commit([...elementsRef.current, ...copies])
     setSelected(copies.map((el) => el.id))
-    flash('Pasted.')
+    flashSuccess('Pasted.')
   }, [commit, flash])
 
   const undo = useCallback(() => {
@@ -984,7 +991,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           ),
           false,
         )
-        flash('Filled.')
+        flashSuccess('Filled.')
         return
       }
       if (tool === 'eraser') {
@@ -1461,7 +1468,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       }
       if (mod && event.key.toLowerCase() === 's') {
         event.preventDefault()
-        flash('Saved.')
+        flashSuccess('Saved.')
         return
       }
       if (mod && (event.key === '+' || event.key === '=')) {
@@ -1553,7 +1560,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [activateTool, commit, copySelected, deleteSelected, duplicateSelected, fitToContent, flash, pasteClipboard, patchSelected, presenting, redo, undo, zoomTo])
+  }, [activateTool, commit, copySelected, deleteSelected, duplicateSelected, fitToContent, flash, flashSuccess, pasteClipboard, patchSelected, presenting, redo, undo, zoomTo])
 
   // ---- context menu -------------------------------------------------------
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
@@ -1600,7 +1607,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     try {
       new URL(url)
     } catch {
-      flash('That web address is not valid.')
+      flashError('That web address is not valid.')
       return
     }
     const el = newElement('embed', {
@@ -1618,8 +1625,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     setSelected([el.id])
     setEmbedDraft(null)
     activateTool('select')
-    flash('Web page embedded.')
-  }, [activateTool, commit, embedDraft, flash, pushHistory])
+    flashSuccess('Web page embedded.')
+  }, [activateTool, commit, embedDraft, flashSuccess, pushHistory])
 
   const insertElements = useCallback(
     (incoming: SceneElement[], message: string) => {
@@ -1632,21 +1639,21 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       setSelected(incoming.map((el) => el.id))
       flash(message)
     },
-    [commit, flash, pushHistory],
+    [commit, flash, flashSuccess, flashError, pushHistory],
   )
 
   const importMermaid = useCallback((source: string) => {
     try {
       const generated = parseMermaid(source)
       if (!generated.length) {
-        flash('Could not read that Mermaid diagram.')
+        flashError('Could not read that Mermaid diagram.')
         return
       }
       insertElements(generated, 'Mermaid imported.')
     } catch {
-      flash('Could not read that Mermaid diagram.')
+      flashError('Could not read that Mermaid diagram.')
     }
-  }, [flash, insertElements])
+  }, [flashError, insertElements])
 
   const generateWireframe = useCallback(() => {
     const source = selectedElements.length ? selectedElements : elements.filter((el) => el.type === 'frame')
@@ -1657,8 +1664,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     const code = wireframeToCode(source)
     const blob = new Blob([code], { type: 'text/html' })
     download('prototype.html', blob)
-    flash('Prototype HTML downloaded.')
-  }, [flash, selectedElements, elements])
+    flashSuccess('Prototype HTML downloaded.')
+  }, [flashSuccess, selectedElements, elements])
 
   const refreshLibraries = useCallback(async () => {
     try {
@@ -1693,11 +1700,11 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       await api.saveLibrary({ name, elements: selectedElements })
       setSavePrompt(null)
       await refreshLibraries()
-      flash(`Saved “${name}” to your shapes library.`)
+      flashSuccess(`Saved “${name}” to your shapes library.`)
     } catch (e) {
-      flash(e instanceof Error ? e.message : 'Could not save the shapes.')
+      flashError(e instanceof Error ? e.message : 'Could not save the shapes.')
     }
-  }, [flash, refreshLibraries, savePrompt, selectedElements])
+  }, [flashError, flashSuccess, refreshLibraries, savePrompt, selectedElements])
 
   const deletePack = useCallback(
     async (item: LibraryItem) => {
@@ -1705,12 +1712,12 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       try {
         await api.deleteLibrary(item.id)
         await refreshLibraries()
-        flash('Shape pack deleted.')
+        flashSuccess('Shape pack deleted.')
       } catch (e) {
-        flash(e instanceof Error ? e.message : 'Could not delete the shape pack.')
+        flashError(e instanceof Error ? e.message : 'Could not delete the shape pack.')
       }
     },
-    [flash, refreshLibraries],
+    [flashError, flashSuccess, refreshLibraries],
   )
 
   const insertPack = useCallback(
@@ -1732,7 +1739,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     (kind: 'welcome' | 'flow') => {
       pushHistory()
       commit([...elementsRef.current, ...(kind === 'welcome' ? templateWelcome() : templateFlow())], false)
-      flash('Template added.')
+      flashSuccess('Template added.')
     },
     [commit, flash, pushHistory],
   )
@@ -1794,8 +1801,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     export: { id: 'export', label: 'Export image', hint: 'PNG, SVG, JPEG or PDF', keywords: 'export png svg jpeg pdf download image', shortcut: '⌘E', icon: 'download', group: 'File', action: () => setPanel('export') },
     exportJson: { id: 'exportJson', label: 'Save scene to file',       hint: 'Download an .inkflow file',
       keywords: 'save file download inkflow json backup', icon: 'code', group: 'File', action: () => exportJson(elementsRef.current, styleRef.current as unknown as Record<string, unknown>) },
-    copyImage: { id: 'copyImage', label: 'Copy image to clipboard', hint: 'PNG of the scene', keywords: 'copy image png clipboard', icon: 'image', group: 'File', action: () => { void copyImageToClipboard(elementsRef.current, styleRef.current.viewBackgroundColor, 2).then(() => flash('Image copied.')).catch(() => flash('Copy failed.')) } },
-    copyJson: { id: 'copyJson', label: 'Copy scene JSON', hint: 'JSON text to clipboard', keywords: 'copy json text clipboard', icon: 'copy', group: 'File', action: () => { void navigator.clipboard?.writeText(JSON.stringify({ type: 'excalidraw', elements: elementsRef.current })); flash('Scene JSON copied.') } },
+    copyImage: { id: 'copyImage', label: 'Copy image to clipboard', hint: 'PNG of the scene', keywords: 'copy image png clipboard', icon: 'image', group: 'File', action: () => { void copyImageToClipboard(elementsRef.current, styleRef.current.viewBackgroundColor, 2).then(() => flashSuccess('Image copied.')).catch(() => flashError('Copy failed.')) } },
+    copyJson: { id: 'copyJson', label: 'Copy scene JSON', hint: 'JSON text to clipboard', keywords: 'copy json text clipboard', icon: 'copy', group: 'File', action: () => { void navigator.clipboard?.writeText(JSON.stringify({ type: 'excalidraw', elements: elementsRef.current })); flashSuccess('Scene JSON copied.') } },
     share: { id: 'share', label: 'Share scene', hint: 'Create a share link', keywords: 'share link invite', icon: 'share', group: 'File', action: () => setPanel('share') },
     comments: { id: 'comments', label: 'Open comments', hint: 'Read and add notes', keywords: 'comments notes feedback', icon: 'comment', group: 'Panels', action: () => setPanel('comments') },
     library: { id: 'library', label: 'Open shapes library', hint: 'Saved shape packs', keywords: 'library shapes saved packs', icon: 'library', group: 'Panels', action: () => setPanel('library') },
@@ -1803,8 +1810,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     present: { id: 'present', label: 'Present', hint: 'Start a slide show', keywords: 'present slides show', icon: 'play', group: 'Panels', action: () => startPresenting() },
     help: { id: 'help', label: 'Keyboard shortcuts', hint: 'Show all shortcuts', keywords: 'help docs shortcuts keyboard', shortcut: '?', icon: 'keyboard', group: 'Help', action: () => setDocsOpen(true) },
     renameScene: { id: 'renameScene', label: 'Rename scene', hint: 'Change the scene title', keywords: 'rename title name scene', icon: 'edit', group: 'Scene', action: () => setEditingTitle(true) },
-    toggleFavorite: { id: 'toggleFavorite', label: favorite ? 'Remove from favorites' : 'Add to favorites', hint: 'Star this scene', keywords: 'favorite star pin', icon: 'star', group: 'Scene', action: () => { const next = !favorite; setFavorite(next); void api.updateScene(sceneId, { favorite: next }).catch(() => flash('Could not update the favorite.')) } },
-    deleteScene: { id: 'deleteScene', label: 'Delete scene', hint: 'Remove this scene for good', keywords: 'delete scene remove trash', icon: 'trash', group: 'Scene', action: () => { if (!confirm('Delete this scene? This cannot be undone.')) return; void api.deleteScene(sceneId).then(() => onExit()).catch((error: unknown) => flash(error instanceof Error ? error.message : 'Could not delete.')) } },
+    toggleFavorite: { id: 'toggleFavorite', label: favorite ? 'Remove from favorites' : 'Add to favorites', hint: 'Star this scene', keywords: 'favorite star pin', icon: 'star', group: 'Scene', action: () => { const next = !favorite; setFavorite(next); void api.updateScene(sceneId, { favorite: next }).catch(() => flashError('Could not update the favorite.')) } },
+    deleteScene: { id: 'deleteScene', label: 'Delete scene', hint: 'Remove this scene for good', keywords: 'delete scene remove trash', icon: 'trash', group: 'Scene', action: () => { if (!confirm('Delete this scene? This cannot be undone.')) return; void api.deleteScene(sceneId).then(() => onExit()).catch((error: unknown) => flashError(error instanceof Error ? error.message : 'Could not delete.')) } },
     importScene: { id: 'importScene', label: 'Import scene file', hint: 'Open an .inkflow or .excalidraw file', keywords: 'import open file inkflow json excalidraw', icon: 'folder', group: 'Scene', action: () => importInputRef.current?.click() },
     templateWelcome: { id: 'templateWelcome', label: 'Load welcome template', hint: 'Starter shapes and text', keywords: 'template welcome starter example', icon: 'star', group: 'Scene', action: () => applyTemplate('welcome') },
     templateFlow: { id: 'templateFlow', label: 'Load flow template', hint: 'A simple process diagram', keywords: 'template flow process diagram', icon: 'flow', group: 'Scene', action: () => applyTemplate('flow') },
@@ -1979,7 +1986,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   'Scene imported.',
                 )
               } catch {
-                flash('That file is not a valid scene.')
+                flashError('That file is not a valid scene.')
               }
             })
             event.target.value = ''
@@ -2422,7 +2429,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   const text = selectedElements.map((el) => el.text).filter(Boolean).join('\n')
                   void navigator.clipboard?.writeText(text)
                   setContextMenu(null)
-                  flash('Copied text.')
+                  flashSuccess('Copied text.')
                 }}
                 disabled={!selected.length}
               >
@@ -2779,7 +2786,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                       try {
                         await api.updateScene(sceneId, { favorite: next })
                       } catch {
-                        flash('Could not update the favorite.')
+                        flashError('Could not update the favorite.')
                       }
                     }} />
                     Favorite scene
@@ -2903,14 +2910,11 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         </div>
       </div>
 
-      {toast && <div className="fixed bottom-[74px] left-1/2 z-[120] -translate-x-1/2 rounded-full border border-foreground/80 bg-foreground px-4 py-[9px] text-xs font-medium whitespace-nowrap text-paper shadow-[0_12px_26px_-12px_rgba(0,0,0,0.5)]" role="status" aria-live="polite">{toast}</div>}
-
       {panel === 'share' && (
         <ShareDialog
           sceneId={sceneId}
           sceneTitle={title}
           onClose={() => setPanel('none')}
-          onToast={flash}
         />
       )}
       <Modal open={panel === 'export'} onClose={() => setPanel('none')} title="Export">
@@ -2923,8 +2927,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               <button onClick={() => exportSvg(elements, style.viewBackgroundColor)}><Icon name="code" /><strong>SVG</strong><span>Vector, editable</span></button>
                                 <button onClick={() => exportJson(elements, style as unknown as Record<string, unknown>)}><Icon name="download" /><strong>Save to file</strong><span>.inkflow file</span></button>
               <button onClick={() => void exportPdf(slideGroups(elements), style.viewBackgroundColor)}><Icon name="play" /><strong>PDF</strong><span>One page per frame</span></button>
-              <button onClick={() => { void copyImageToClipboard(elements, style.viewBackgroundColor, 2).then(() => flash('PNG copied to clipboard.')).catch(() => flash('Clipboard copy failed.')) }}><Icon name="copy" /><strong>Copy image</strong><span>PNG to clipboard</span></button>
-              <button onClick={() => { void navigator.clipboard?.writeText(JSON.stringify({ type: 'excalidraw', elements })); flash('Scene JSON copied.') }}><Icon name="copy" /><strong>Copy JSON</strong><span>To clipboard</span></button>
+              <button onClick={() => { void copyImageToClipboard(elements, style.viewBackgroundColor, 2).then(() => flashSuccess('PNG copied to clipboard.')).catch(() => flashError('Clipboard copy failed.')) }}><Icon name="copy" /><strong>Copy image</strong><span>PNG to clipboard</span></button>
+              <button onClick={() => { void navigator.clipboard?.writeText(JSON.stringify({ type: 'excalidraw', elements })); flashSuccess('Scene JSON copied.') }}><Icon name="copy" /><strong>Copy JSON</strong><span>To clipboard</span></button>
             </div>
             <p className="text-muted text-xs">PPTX export is not available in this build. Use PDF slides instead.</p>
             <div className="mt-[18px] flex justify-end gap-2"><button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50" onClick={() => setPanel('none')}>Close</button></div>

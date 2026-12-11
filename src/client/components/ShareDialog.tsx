@@ -8,17 +8,16 @@ import { api } from '../api'
 import { Icon } from './Icon'
 import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group'
 import { Input } from './ui/input'
+import { snackbarError, snackbarSuccess } from '../store/snackbar'
 
 export function ShareDialog({
   sceneId,
   sceneTitle,
   onClose,
-  onToast,
 }: {
   sceneId: string
   sceneTitle: string
   onClose: () => void
-  onToast: (message: string) => void
 }) {
   const [links, setLinks] = useState<ShareLink[]>([])
   const [busy, setBusy] = useState(false)
@@ -44,9 +43,11 @@ export function ShareDialog({
         current.some((link) => link.id === result.link.id) ? current : [result.link, ...current],
       )
       await navigator.clipboard?.writeText(urlFor(result.link))
-      onToast('Share link copied.')
+      snackbarSuccess('Share link copied.')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not create the link.')
+      const text = e instanceof Error ? e.message : 'Could not create the link.'
+      setError(text)
+      snackbarError(text)
     } finally {
       setBusy(false)
     }
@@ -56,9 +57,11 @@ export function ShareDialog({
     try {
       await api.unshare(sceneId, link.id)
       setLinks((current) => current.filter((item) => item.id !== link.id))
-      onToast('Link removed.')
+      snackbarSuccess('Link removed.')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not remove the link.')
+      const text = e instanceof Error ? e.message : 'Could not remove the link.'
+      setError(text)
+      snackbarError(text)
     }
   }
 
@@ -94,7 +97,7 @@ export function ShareDialog({
                 <IconButton variant="ghost" size="lg"
                   title="Copy link"
                   aria-label="Copy link"
-                  onClick={() => { void navigator.clipboard?.writeText(urlFor(link)); onToast('Copied.') }}
+                  onClick={() => { void navigator.clipboard?.writeText(urlFor(link)); snackbarSuccess('Copied.') }}
                 >
                   <Icon name="copy" size={16} />
                 </IconButton>

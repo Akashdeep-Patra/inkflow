@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { LibraryItem, SceneMeta, Session, WorkspaceData } from '@/shared/types'
 import { api, setWorkspace } from '../api'
+import { kindForMessage, useSnackbarStore } from './snackbar'
 import { download, sceneThumbnail } from '../lib/render'
 import { backupFileName, backupToZip, parseBackupFromFolder, parseBackupZip, type BackupPayload } from '../lib/backup'
 import { canvasBackground, type Theme } from '../lib/theme'
@@ -25,7 +26,6 @@ type DashboardStore = {
   error: string
   query: string
   busy: boolean
-  notice: string
   creatingCollection: boolean
   collectionName: string
   collectionQuery: string
@@ -39,6 +39,9 @@ type DashboardStore = {
   refresh: () => Promise<void>
   retry: () => Promise<void>
   flash: (message: string) => void
+  flashError: (message: string) => void
+  flashSuccess: (message: string) => void
+  flashWarning: (message: string) => void
   run: (action: () => Promise<unknown>, message?: string) => Promise<boolean>
 
   setQuery: (value: string) => void
@@ -83,7 +86,6 @@ export const useDashboardStore = create<DashboardStore>()((set, get) => ({
   error: '',
   query: '',
   busy: false,
-  notice: '',
   creatingCollection: false,
   collectionName: '',
   collectionQuery: '',
@@ -132,10 +134,20 @@ export const useDashboardStore = create<DashboardStore>()((set, get) => ({
   },
 
   flash(notice) {
-    set({ notice })
-    setTimeout(() => {
-      if (get().notice === notice) set({ notice: '' })
-    }, 2600)
+    // One message surface for the app: the snackbar queue, not a local bar.
+    useSnackbarStore.getState().push(kindForMessage(notice), notice)
+  },
+
+  flashError(messageText) {
+    useSnackbarStore.getState().error(messageText)
+  },
+
+  flashSuccess(messageText) {
+    useSnackbarStore.getState().success(messageText)
+  },
+
+  flashWarning(messageText) {
+    useSnackbarStore.getState().warning(messageText)
   },
 
   async run(action, success) {
@@ -143,10 +155,12 @@ export const useDashboardStore = create<DashboardStore>()((set, get) => ({
     try {
       await action()
       await get().refresh()
-      if (success) get().flash(success)
+      if (success) get().flashSuccess(success)
       return true
     } catch (e) {
-      set({ error: message(e, 'Something went wrong.') })
+      const text = message(e, 'Something went wrong.')
+      set({ error: text })
+      get().flashError(text)
       return false
     } finally {
       set({ busy: false })
@@ -257,7 +271,7 @@ export const useDashboardStore = create<DashboardStore>()((set, get) => ({
       const payload = await api.exportBackup()
       const { blob, manifest } = await backupToZip(payload)
       download(backupFileName(), blob, 'application/zip')
-      get().flash(`Backup saved: ${manifest.counts.scenes} scenes, ${manifest.counts.libraries} shape packs.`)
+      get().flashSuccess(`Backup saved: ${manifest.counts.scenes} scenes, ${manifest.counts.libraries} shape packs.`)
     })
   },
 
@@ -266,7 +280,7 @@ export const useDashboardStore = create<DashboardStore>()((set, get) => ({
       const payload = await parseBackupZip(file)
       await restore(payload, 'this backup')
     } catch (e) {
-      get().flash(message(e, 'Could not read the backup.'))
+      get().flashError(message(e, 'Could not read the backup.'))
     }
   },
 
@@ -276,7 +290,7 @@ export const useDashboardStore = create<DashboardStore>()((set, get) => ({
       const payload = await parseBackupFromFolder(handle)
       await restore(payload, 'this folder')
     } catch (e) {
-      if ((e as Error)?.name !== 'AbortError') get().flash(message(e, 'Could not read that folder.'))
+      if ((e as Error)?.name !== 'AbortError') get().flashError(message(e, 'Could not read that folder.'))
     }
   },
 
@@ -310,6 +324,6 @@ async function restore(payload: BackupPayload, from: string) {
     await api.restoreBackup(payload)
   })
   if (!ok) return
-  store.getState().flash('Restored. Reloading…')
+  store.getState().flashSuccess('Restored. Reloading…')
   setTimeout(() => window.location.reload(), 900)
 }
