@@ -699,11 +699,13 @@ export function Dashboard({
                             <IconButton
                               variant="ghost"
                               size="sm"
-                              className={`${scene.favorite ? 'on' : ''}`}
+                              aria-pressed={scene.favorite}
+                              aria-label={scene.favorite ? 'Remove favorite' : 'Add favorite'}
+                              className={scene.favorite ? 'text-star' : 'text-muted hover:text-foreground'}
                               title={scene.favorite ? 'Remove favorite' : 'Add favorite'}
                               onClick={() => void toggleFavorite(scene)}
                             >
-                              <Icon name="star" size={14} />
+                              <Icon name="star" size={14} className={scene.favorite ? 'fill-star' : undefined} />
                             </IconButton>
                           </Tooltip>
                           <Menu
