@@ -92,6 +92,31 @@ export function Dashboard({
   const [docsOpen, setDocsOpen] = useState(false)
   const restoreInputRef = useRef<HTMLInputElement>(null)
   const [restoreOpen, setRestoreOpen] = useState(false)
+  // The sidebar and the Settings card each own a menu, so one click opens one.
+  const [settingsRestoreOpen, setSettingsRestoreOpen] = useState(false)
+  const restoreMenuRef = useRef<HTMLDivElement>(null)
+  const settingsRestoreMenuRef = useRef<HTMLDivElement>(null)
+  // A click outside or Escape closes the open restore menu.
+  useEffect(() => {
+    if (!restoreOpen && !settingsRestoreOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (restoreMenuRef.current?.contains(target) || settingsRestoreMenuRef.current?.contains(target)) return
+      setRestoreOpen(false)
+      setSettingsRestoreOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setRestoreOpen(false)
+      setSettingsRestoreOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [restoreOpen, settingsRestoreOpen])
   const [thumbTick, setThumbTick] = useState(0)
   const [theme, setAppTheme] = useTheme()
   const isDark = theme === 'dark'
@@ -281,11 +306,13 @@ export function Dashboard({
 
   function restoreZip() {
     setRestoreOpen(false)
+    setSettingsRestoreOpen(false)
     restoreInputRef.current?.click()
   }
 
   function restoreFolder() {
     setRestoreOpen(false)
+    setSettingsRestoreOpen(false)
     void restoreFromFolder()
   }
 
@@ -532,7 +559,7 @@ export function Dashboard({
           <button className={SIDEBAR_ITEM} onClick={() => void createBackup()} disabled={busy}>
             <Icon name="download" /> <span className="truncate">Create backup</span>
           </button>
-          <div className="relative">
+          <div className="relative" ref={restoreMenuRef}>
             <button
               className={`${SIDEBAR_ITEM} justify-between`}
               onClick={() => setRestoreOpen((v) => !v)}
@@ -900,12 +927,19 @@ export function Dashboard({
                 <Button variant="ghost" size="lg" onClick={() => void createBackup()} disabled={busy}>
                   <Icon name="download" size={15} /> Create backup ZIP
                 </Button>
-                <div className="relative">
-                  <Button variant="ghost" size="lg" onClick={() => setRestoreOpen((v) => !v)} disabled={busy}>
+                <div className="relative" ref={settingsRestoreMenuRef}>
+                  <Button
+                    variant="ghost"
+                    size="lg"
+                    aria-expanded={settingsRestoreOpen}
+                    aria-haspopup="menu"
+                    onClick={() => setSettingsRestoreOpen((v) => !v)}
+                    disabled={busy}
+                  >
                     <Icon name="upload" size={15} /> Restore backup <Icon name="chevDown" size={14} />
                   </Button>
-                  {restoreOpen && (
-                    <div className="min-w-[190px] rounded-[10px] border border-line bg-paper p-[5px] shadow-[0_14px_34px_-12px_rgba(20,20,30,0.28)] absolute bottom-[calc(100%+6px)] left-0 z-40 min-w-[200px]" onClick={(e) => e.stopPropagation()}>
+                  {settingsRestoreOpen && (
+                    <div className="min-w-[190px] rounded-[10px] border border-line bg-paper p-[5px] shadow-[0_14px_34px_-12px_rgba(20,20,30,0.28)] absolute top-[calc(100%+6px)] left-0 z-40 min-w-[200px]" onClick={(e) => e.stopPropagation()}>
                       <button type="button" className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => restoreZip()}>
                         <Icon name="archive" size={15} /> Backup ZIP file
                       </button>
