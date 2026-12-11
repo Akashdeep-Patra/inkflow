@@ -202,12 +202,38 @@ body.theme-dark {
     overscroll-behavior-x: none;
     overscroll-behavior-y: none;
   }
+  html {
+    /* Native controls, scrollbars and form fields follow the theme. */
+    color-scheme: light;
+  }
+  html.theme-dark {
+    color-scheme: dark;
+  }
   body {
     @apply bg-surface font-sans text-foreground antialiased;
     touch-action: pan-y;
     margin: 0;
     overscroll-behavior-x: none;
     overscroll-behavior-y: none;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  /* People who ask for less motion get none of it. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
   }
   button,
   input,
@@ -225,3 +251,4 @@ body.theme-dark {
     background: var(--accent-soft);
   }
 }
+

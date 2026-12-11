@@ -100,7 +100,7 @@ export function GuidedTour({
   return (
     <>
       {spotlightStyle && (
-        <div className="pointer-events-none fixed z-[200] rounded-[10px] shadow-[0_0_0_9999px_rgba(15,23,42,0.55)] transition-all duration-200" style={spotlightStyle} aria-hidden="true" />
+        <div className="pointer-events-none fixed z-[200] rounded-[10px] shadow-[0_0_0_9999px_rgba(15,23,42,0.55)] transition-[top,left,width,height] duration-200" style={spotlightStyle} aria-hidden="true" />
       )}
       <div
         className="fixed z-[201] w-80 rounded-[14px] border border-line bg-paper p-4 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.35)]"

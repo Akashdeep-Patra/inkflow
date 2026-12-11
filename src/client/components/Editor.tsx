@@ -85,6 +85,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from './ui/dialog'
+import { Modal } from './ui/modal'
 import { Button } from './ui/button'
 import { Tooltip } from './Tooltip'
 
@@ -2667,7 +2668,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                     {(theme === 'dark' ? DARK_CANVAS_SWATCHES : LIGHT_CANVAS_SWATCHES).map((color) => (
                       <button
                         key={color}
-                        className={`relative size-[22px] overflow-hidden rounded-md border-[1.5px] border-black/10${canvasBg.toLowerCase() === color.toLowerCase() ? 'bg-paper text-foreground shadow-sm' : ''}`}
+                        className={`relative size-6 overflow-hidden rounded-md border-[1.5px] border-black/10 transition-shadow hover:ring-2 hover:ring-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none${canvasBg.toLowerCase() === color.toLowerCase() ? 'bg-paper text-foreground shadow-sm' : ''}`}
                         style={{ background: color }}
                         onClick={() => setStyle((s) => ({ ...s, viewBackgroundColor: color }))}
                         aria-label={`Canvas ${color}`}
@@ -2755,7 +2756,15 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               <Tooltip label="Zoom out" side="top">
                 <button className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-line text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => zoomTo(view.zoom / 1.2)} title="Zoom out"><Minus size={16} /></button>
               </Tooltip>
-              <button className="min-w-[42px] px-1 text-[11.5px] text-muted" onClick={() => setZoomMenu((v) => !v)}>{Math.round(view.zoom * 100)}%</button>
+              <button
+                className="inline-flex h-7 min-w-[44px] items-center justify-center rounded-md px-1 text-[11.5px] tabular-nums text-muted transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                onClick={() => setZoomMenu((v) => !v)}
+                aria-label={`Zoom level ${Math.round(view.zoom * 100)} percent`}
+                aria-expanded={zoomMenu}
+                title="Zoom level"
+              >
+                {Math.round(view.zoom * 100)}%
+              </button>
               <Tooltip label="Zoom in" side="top">
                 <button className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-line text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => zoomTo(view.zoom * 1.2)} title="Zoom in"><Plus size={16} /></button>
               </Tooltip>
@@ -2818,9 +2827,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           onToast={flash}
         />
       )}
-      {panel === 'export' && (
-        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-5 dark:bg-black/60" role="dialog" aria-modal="true" onClick={() => setPanel('none')}>
-          <div className="max-h-[calc(100vh-60px)] w-[min(560px,100%)] overflow-y-auto rounded-2xl border border-line bg-paper p-[22px] shadow-[0_30px_80px_-30px_rgba(10,10,20,0.5)] [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[17px] [&_h3]:my-3.5 [&_h3]:mb-[7px] [&_h3]:text-xs [&_h3]:text-muted" onClick={(e) => e.stopPropagation()}>
+      <Modal open={panel === 'export'} onClose={() => setPanel('none')} title="Export">
             <h2>Export</h2>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-[9px] [&_button]:flex [&_button]:flex-col [&_button]:gap-[3px] [&_button]:rounded-[11px] [&_button]:border [&_button]:border-line [&_button]:p-[13px] [&_button]:text-left hover:[&_button]:border-accent hover:[&_button]:bg-surface [&_button_strong]:text-[13px] [&_button_span]:text-[11px] [&_button_span]:text-muted">
               <button onClick={() => void exportPng(elements, style.viewBackgroundColor, 1)}><Icon name="image" /><strong>PNG (1x)</strong><span>Small image</span></button>
@@ -2834,13 +2841,9 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               <button onClick={() => { void navigator.clipboard?.writeText(JSON.stringify({ type: 'excalidraw', elements })); flash('Scene JSON copied.') }}><Icon name="copy" /><strong>Copy JSON</strong><span>To clipboard</span></button>
             </div>
             <p className="text-muted text-xs">PPTX export is not available in this build. Use PDF slides instead.</p>
-            <div className="mt-[18px] flex justify-end gap-2"><button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setPanel('none')}>Close</button></div>
-          </div>
-        </div>
-      )}
-      {panel === 'help' && (
-        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-5 dark:bg-black/60" role="dialog" aria-modal="true" onClick={() => setPanel('none')}>
-          <div className="max-h-[calc(100vh-60px)] w-[min(560px,100%)] overflow-y-auto rounded-2xl border border-line bg-paper p-[22px] shadow-[0_30px_80px_-30px_rgba(10,10,20,0.5)] [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[17px] [&_h3]:my-3.5 [&_h3]:mb-[7px] [&_h3]:text-xs [&_h3]:text-muted" onClick={(e) => e.stopPropagation()}>
+            <div className="mt-[18px] flex justify-end gap-2"><button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50" onClick={() => setPanel('none')}>Close</button></div>
+      </Modal>
+      <Modal open={panel === 'help'} onClose={() => setPanel('none')} title="Keyboard shortcuts">
             <h2>Keyboard shortcuts</h2>
             <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5">
               {[
@@ -2856,10 +2859,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                 <div key={key} className="flex items-center gap-2 text-xs [&_kbd]:min-w-11 [&_kbd]:rounded-[5px] [&_kbd]:border [&_kbd]:border-line [&_kbd]:bg-surface [&_kbd]:px-1.5 [&_kbd]:py-px [&_kbd]:text-center [&_kbd]:text-[10.5px]"><kbd>{key}</kbd><span>{action}</span></div>
               ))}
             </div>
-            <div className="mt-[18px] flex justify-end gap-2"><button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setPanel('none')}>Close</button></div>
-          </div>
-        </div>
-      )}
+            <div className="mt-[18px] flex justify-end gap-2"><button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50" onClick={() => setPanel('none')}>Close</button></div>
+      </Modal>
 
       <Dialog
         open={!!savePrompt}
@@ -2902,11 +2903,15 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         </DialogContent>
       </Dialog>
 
-      {embedDraft && (
-        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-5 dark:bg-black/60" role="dialog" aria-modal="true" aria-label="Embed a web page" onClick={() => setEmbedDraft(null)}>
+      <Modal
+        open={!!embedDraft}
+        onClose={() => setEmbedDraft(null)}
+        title="Web embed"
+        description="Paste a link. The page shows inside the canvas."
+        className="max-w-[460px] [&_input]:my-2.5 [&_input]:mb-4"
+      >
+        {embedDraft && (
           <form
-            className="max-h-[calc(100vh-60px)] w-[min(560px,100%)] overflow-y-auto rounded-2xl border border-line bg-paper p-[22px] shadow-[0_30px_80px_-30px_rgba(10,10,20,0.5)] [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[17px] [&_h3]:my-3.5 [&_h3]:mb-[7px] [&_h3]:text-xs [&_h3]:text-muted max-w-[460px] [&_input]:my-2.5 [&_input]:mb-4"
-            onClick={(event) => event.stopPropagation()}
             onSubmit={(event) => {
               event.preventDefault()
               insertEmbed()
@@ -2926,14 +2931,12 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               <button type="submit" className="inline-flex h-9 shrink-0 items-center justify-center gap-[7px] rounded-md bg-accent px-3.5 text-[13px] font-medium whitespace-nowrap text-white shadow-sm transition-colors hover:bg-accent-strong disabled:pointer-events-none disabled:opacity-50">Insert</button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </Modal>
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={commands} />
 
-      {docsOpen && (
-        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-5 dark:bg-black/60" role="dialog" aria-modal="true" onClick={() => setDocsOpen(false)}>
-          <div className="max-h-[calc(100vh-60px)] w-[min(560px,100%)] overflow-y-auto rounded-2xl border border-line bg-paper p-[22px] shadow-[0_30px_80px_-30px_rgba(10,10,20,0.5)] [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[17px] [&_h3]:my-3.5 [&_h3]:mb-[7px] [&_h3]:text-xs [&_h3]:text-muted" onClick={(e) => e.stopPropagation()}>
+      <Modal open={docsOpen} onClose={() => setDocsOpen(false)} title="Documentation">
             <h2>Documentation</h2>
             <p className="text-muted text-xs">Keyboard shortcuts and command reference.</p>
             <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5">
@@ -2952,10 +2955,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                 <div key={key} className="flex items-center gap-2 text-xs [&_kbd]:min-w-11 [&_kbd]:rounded-[5px] [&_kbd]:border [&_kbd]:border-line [&_kbd]:bg-surface [&_kbd]:px-1.5 [&_kbd]:py-px [&_kbd]:text-center [&_kbd]:text-[10.5px]"><kbd>{key}</kbd><span>{action}</span></div>
               ))}
             </div>
-            <div className="mt-[18px] flex justify-end gap-2"><button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => setDocsOpen(false)}>Close</button></div>
-          </div>
-        </div>
-      )}
+            <div className="mt-[18px] flex justify-end gap-2"><button className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50" onClick={() => setDocsOpen(false)}>Close</button></div>
+      </Modal>
 
       {presenting && (
         <div className="fixed inset-0 z-[300] flex flex-col bg-surface">

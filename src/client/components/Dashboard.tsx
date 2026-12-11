@@ -24,6 +24,7 @@ import { Banner } from './Banner'
 import { Button } from './ui/button'
 import { IconButton } from './ui/icon-button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
+import { Modal } from './ui/modal'
 import { Avatar, AvatarFallback } from './ui/avatar'
 
 export function Dashboard({
@@ -585,7 +586,7 @@ export function Dashboard({
                 </Tooltip>
                 <label className="flex h-9 min-h-9 items-center gap-2 rounded-md border border-line bg-paper px-3 text-muted shadow-sm transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-ring [&_input]:border-0 [&_input]:bg-transparent [&_input]:shadow-none [&_input]:focus-visible:ring-0" data-tour="search">
                   <Icon name="search" size={16} />
-                  <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search scenes" />
+                  <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search scenes…" aria-label="Search scenes" autoComplete="off" spellCheck={false} />
                 </label>
                 {canEdit(data.workspace.role) && (
                   <Button data-tour="new-scene" onClick={() => void createScene()} disabled={busy}>
@@ -596,7 +597,7 @@ export function Dashboard({
             </header>
 
             {error && <p role="alert" className="rounded-[10px] border border-danger-soft bg-danger-soft px-3.5 py-2.5 text-[13px] text-destructive">{error}</p>}
-            {notice && <div className="fixed bottom-[74px] left-1/2 z-[120] -translate-x-1/2 rounded-full border border-foreground/80 bg-foreground px-4 py-[9px] text-xs font-medium whitespace-nowrap text-paper shadow-[0_12px_26px_-12px_rgba(0,0,0,0.5)] flex">{notice}</div>}
+            {notice && <div role="status" aria-live="polite" className="fixed bottom-[74px] left-1/2 z-[120] flex -translate-x-1/2 rounded-full border border-foreground/80 bg-foreground px-4 py-[9px] text-xs font-medium whitespace-nowrap text-paper shadow-[0_12px_26px_-12px_rgba(0,0,0,0.5)]">{notice}</div>}
 
             {scenes.length === 0 ? (
               <div className="rounded-[18px] border border-dashed border-line bg-paper px-5 py-[60px] text-center [&_h2]:mb-1.5 [&_h2]:text-xl [&_p]:mb-[18px] [&_p]:text-[13.5px]">
@@ -613,7 +614,7 @@ export function Dashboard({
               <>
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-4">
                 {scenes.map((scene) => (
-                  <Card key={scene.id} className="group relative overflow-hidden rounded-[14px] border border-line bg-card shadow-sm transition-all hover:-translate-y-px hover:border-accent-soft hover:shadow-[0_12px_30px_-18px_rgba(42,35,24,0.18)]">
+                  <Card key={scene.id} className="group relative overflow-hidden rounded-[14px] border border-line bg-card shadow-sm transition-[transform,border-color,box-shadow] duration-150 hover:-translate-y-px hover:border-accent-soft hover:shadow-[0_12px_30px_-18px_rgba(42,35,24,0.18)]">
                     <button className="relative block aspect-[16/10] w-full overflow-hidden rounded-t-[14px] bg-canvas p-0 leading-[0]" onClick={() => onOpenScene(scene.id)} title={`Open ${scene.title}`}>
                       {scene.thumbnail ? (
                         <img key={`${scene.id}-${thumbTick}`} src={scene.thumbnail} alt="" />
@@ -725,7 +726,7 @@ export function Dashboard({
               <div className="flex flex-wrap items-center gap-2">
                 <label className="flex h-9 min-h-9 items-center gap-2 rounded-md border border-line bg-paper px-3 text-muted shadow-sm transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-ring [&_input]:border-0 [&_input]:bg-transparent [&_input]:shadow-none [&_input]:focus-visible:ring-0">
                   <Icon name="search" size={16} />
-                  <Input value={packQuery} onChange={(e) => setPackQuery(e.target.value)} placeholder="Search shapes" />
+                  <Input value={packQuery} onChange={(e) => setPackQuery(e.target.value)} placeholder="Search shapes…" aria-label="Search shapes" autoComplete="off" spellCheck={false} />
                 </label>
                 {canEdit(data.workspace.role) && (
                   <Button onClick={() => void createScene()} disabled={busy}>
@@ -735,7 +736,7 @@ export function Dashboard({
               </div>
             </header>
             {error && <p role="alert" className="rounded-[10px] border border-danger-soft bg-danger-soft px-3.5 py-2.5 text-[13px] text-destructive">{error}</p>}
-            {notice && <div className="fixed bottom-[74px] left-1/2 z-[120] -translate-x-1/2 rounded-full border border-foreground/80 bg-foreground px-4 py-[9px] text-xs font-medium whitespace-nowrap text-paper shadow-[0_12px_26px_-12px_rgba(0,0,0,0.5)] flex">{notice}</div>}
+            {notice && <div role="status" aria-live="polite" className="fixed bottom-[74px] left-1/2 z-[120] flex -translate-x-1/2 rounded-full border border-foreground/80 bg-foreground px-4 py-[9px] text-xs font-medium whitespace-nowrap text-paper shadow-[0_12px_26px_-12px_rgba(0,0,0,0.5)]">{notice}</div>}
 
             {packs.length === 0 ? (
               <div className="rounded-[18px] border border-dashed border-line bg-paper px-5 py-[60px] text-center [&_h2]:mb-1.5 [&_h2]:text-xl [&_p]:mb-[18px] [&_p]:text-[13.5px]">
@@ -751,7 +752,7 @@ export function Dashboard({
             ) : (
               <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
                 {packs.map((item) => (
-                  <Card key={item.id} className="relative flex flex-col overflow-hidden rounded-[14px] border border-line bg-card shadow-sm transition-all hover:-translate-y-px hover:border-accent-soft hover:shadow-[0_12px_30px_-18px_rgba(42,35,24,0.18)] [&_.pack-thumb]:h-[132px] [&_.pack-thumb]:w-full [&_.pack-thumb]:rounded-t-[14px] [&_.pack-thumb]:rounded-b-none [&_.pack-thumb]:border-b [&_.pack-thumb]:border-line">
+                  <Card key={item.id} className="relative flex flex-col overflow-hidden rounded-[14px] border border-line bg-card shadow-sm transition-[transform,border-color,box-shadow] duration-150 hover:-translate-y-px hover:border-accent-soft hover:shadow-[0_12px_30px_-18px_rgba(42,35,24,0.18)] [&_.pack-thumb]:h-[132px] [&_.pack-thumb]:w-full [&_.pack-thumb]:rounded-t-[14px] [&_.pack-thumb]:rounded-b-none [&_.pack-thumb]:border-b [&_.pack-thumb]:border-line">
                     <div
                       className="grid h-10 w-[54px] flex-[0_0_auto] place-items-center overflow-hidden rounded-md bg-surface [&_svg]:block [&_svg]:size-full"
                       title={`Preview of ${item.name}`}
@@ -824,7 +825,7 @@ export function Dashboard({
               </div>
             </header>
             {error && <p className="rounded-[10px] border border-danger-soft bg-danger-soft px-3.5 py-2.5 text-[13px] text-destructive">{error}</p>}
-            {notice && <div className="fixed bottom-[74px] left-1/2 z-[120] -translate-x-1/2 rounded-full border border-foreground/80 bg-foreground px-4 py-[9px] text-xs font-medium whitespace-nowrap text-paper shadow-[0_12px_26px_-12px_rgba(0,0,0,0.5)] flex">{notice}</div>}
+            {notice && <div role="status" aria-live="polite" className="fixed bottom-[74px] left-1/2 z-[120] flex -translate-x-1/2 rounded-full border border-foreground/80 bg-foreground px-4 py-[9px] text-xs font-medium whitespace-nowrap text-paper shadow-[0_12px_26px_-12px_rgba(0,0,0,0.5)]">{notice}</div>}
             <div className="mb-[18px] rounded-[14px] border border-line bg-paper p-5 [&_h2]:mb-3.5 [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[15.5px] [&_h3]:mt-[18px] [&_h3]:mb-2 [&_h3]:text-xs [&_h3]:font-semibold [&_h3]:tracking-[0.05em] [&_h3]:text-muted [&_h3]:uppercase [&_input]:rounded-[9px] [&_input]:border [&_input]:border-line [&_input]:bg-paper [&_input]:px-2.5 [&_input]:py-2 [&_input]:text-[13px] [&_select]:rounded-[9px] [&_select]:border [&_select]:border-line [&_select]:bg-paper [&_select]:px-2.5 [&_select]:py-2 [&_select]:text-[13px]">
               <h2>General</h2>
               <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3.5 [&_label]:flex [&_label]:flex-col [&_label]:gap-[5px] [&_label]:text-xs [&_label]:text-muted">
@@ -942,9 +943,7 @@ export function Dashboard({
         onClose={() => { setGuidedTourSeen(true); setShowTour(false) }}
         steps={tourSteps}
       />
-      {docsOpen && (
-        <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-5 dark:bg-black/60" role="dialog" aria-modal="true" onClick={() => setDocsOpen(false)}>
-          <div className="max-h-[calc(100vh-60px)] w-[min(560px,100%)] overflow-y-auto rounded-2xl border border-line bg-paper p-[22px] shadow-[0_30px_80px_-30px_rgba(10,10,20,0.5)] [&_h2]:flex [&_h2]:items-center [&_h2]:gap-2 [&_h2]:text-[17px] [&_h3]:my-3.5 [&_h3]:mb-[7px] [&_h3]:text-xs [&_h3]:text-muted" onClick={(e) => e.stopPropagation()}>
+      <Modal open={docsOpen} onClose={() => setDocsOpen(false)} title="Documentation">
             <h2>Documentation</h2>
             <p className="text-muted text-xs">Keyboard shortcuts and command reference.</p>
             <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5">
@@ -957,9 +956,7 @@ export function Dashboard({
               ))}
             </div>
             <div className="mt-[18px] flex justify-end gap-2"><Button variant="ghost" onClick={() => setDocsOpen(false)}>Close</Button></div>
-          </div>
-        </div>
-      )}
+      </Modal>
     </div>
   )
 }
