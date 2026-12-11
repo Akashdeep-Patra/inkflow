@@ -87,7 +87,7 @@ export function CommentsPanel({
   const visible = comments.filter((comment) => filter === 'all' || !comment.resolved)
 
   return (
-    <aside className="absolute top-3 right-3 bottom-[62px] z-[22] flex w-[300px] flex-col overflow-hidden rounded-[14px] border border-line bg-paper shadow-[0_12px_30px_-18px_rgba(20,20,40,0.3)]">
+    <aside className="absolute top-16 right-3 bottom-[62px] z-[22] flex w-[300px] flex-col overflow-hidden rounded-[14px] border border-line bg-paper shadow-[0_12px_30px_-18px_rgba(20,20,40,0.3)]">
       <div className="flex items-center justify-between border-b border-line px-3 py-[11px] [&_h2]:text-sm">
         <h2>Comments</h2>
         <div className="flex items-center gap-2">

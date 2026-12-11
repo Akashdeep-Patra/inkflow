@@ -1300,8 +1300,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         )
       }
       if (el.type === 'text') beginTextEdit(el)
-      setTool('select')
-      if (el.type !== 'text') setTool(tool === 'laser' ? 'laser' : 'select')
+      setTool(tool === 'laser' ? 'laser' : 'select')
       return
     }
     if (gesture.kind === 'resize') {
@@ -1366,6 +1365,12 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         return
       }
       if (typing) return
+      // A dialog, menu or popover owns the keyboard while it is open. Without
+      // this guard a single letter would change the tool behind the overlay.
+      const overlayOpen = !!document.querySelector(
+        '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+      )
+      if (overlayOpen) return
       const mod = event.metaKey || event.ctrlKey
       if (mod && event.key.toLowerCase() === 'z') {
         event.preventDefault()
@@ -1470,8 +1475,10 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         )
         return
       }
+      if (event.metaKey || event.ctrlKey || event.altKey) return
       const key = event.key.toLowerCase()
-      if (KEY_TO_TOOL[key]) setTool(KEY_TO_TOOL[key]!)
+      const nextTool = KEY_TO_TOOL[key]
+      if (nextTool) activateTool(nextTool)
     }
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.code === 'Space') spaceRef.current = false
@@ -1482,7 +1489,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [commit, copySelected, deleteSelected, duplicateSelected, fitToContent, flash, pasteClipboard, patchSelected, presenting, redo, undo, zoomTo])
+  }, [activateTool, commit, copySelected, deleteSelected, duplicateSelected, fitToContent, flash, pasteClipboard, patchSelected, presenting, redo, undo, zoomTo])
 
   // ---- context menu -------------------------------------------------------
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
@@ -1925,6 +1932,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               autoFocus
               className="h-8 w-[260px] min-w-0 rounded-md px-2 text-[13px] font-semibold"
               value={title}
+              onFocus={(e) => e.currentTarget.select()}
               onChange={(e) => setTitle(e.target.value)}
               onBlur={() => setEditingTitle(false)}
               onKeyDown={(e) => {
@@ -2044,7 +2052,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           )}
         </div>
         {menuOpen && (
-          <div className="absolute top-12 right-2.5 z-[60] min-w-[230px] rounded-xl border border-line bg-paper p-1.5 shadow-[0_18px_40px_-16px_rgba(20,20,40,0.3)]" onMouseLeave={() => setMenuOpen(false)}>
+          <div role="menu" aria-label="Scene menu" className="absolute top-12 right-2.5 z-[60] min-w-[230px] rounded-xl border border-line bg-paper p-1.5 shadow-[0_18px_40px_-16px_rgba(20,20,40,0.3)]" onMouseLeave={() => setMenuOpen(false)}>
             <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('importScene'); setMenuOpen(false) }}>
               <Icon name="folder" /> Open
             </button>
@@ -2307,6 +2315,10 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   textAlign: el.type === 'text' ? el.textAlign : 'center',
                 }}
                 value={editing.value}
+                onFocus={(e) => {
+                  const end = e.currentTarget.value.length
+                  e.currentTarget.setSelectionRange(end, end)
+                }}
                 onChange={(e) => {
                   setEditing({ id: editing.id, value: e.target.value })
                   autoSizeText(editing.id, e.target.value)
@@ -2326,6 +2338,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
           {contextMenu && (
             <div
+              role="menu"
+              aria-label="Element actions"
               className="absolute z-30 min-w-[180px] rounded-[10px] border border-line bg-paper p-[5px] shadow-[0_16px_34px_-16px_rgba(20,20,40,0.3)] [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-2 [&_button]:rounded-md [&_button]:px-[9px] [&_button]:py-[7px] [&_button]:text-left [&_button]:text-xs [&_hr]:my-1 [&_hr]:border-t [&_hr]:border-line"
               style={{ left: contextMenu.x, top: contextMenu.y }}
               onMouseLeave={() => setContextMenu(null)}
@@ -2488,7 +2502,13 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Stroke width</span>
                   <div className="flex gap-0.5 rounded-md bg-surface p-0.5 dark:bg-hover [&_button]:flex [&_button]:flex-1 [&_button]:items-center [&_button]:justify-center [&_button]:gap-[3px] [&_button]:rounded-md [&_button]:px-[3px] [&_button]:py-[5px] [&_button]:text-[10.5px] [&_button]:text-muted [&_button]:capitalize">
                     {[1, 2, 4].map((width) => (
-                      <button key={width} className={(selectedElements[0]?.strokeWidth ?? style.currentItemStrokeWidth) === width ? 'bg-paper text-foreground shadow-sm' : ''} onClick={() => updateStyle({ currentItemStrokeWidth: width })}>
+                      <button
+                        key={width}
+                        aria-label={`Stroke width ${width}`}
+                        aria-pressed={(selectedElements[0]?.strokeWidth ?? style.currentItemStrokeWidth) === width}
+                        className={(selectedElements[0]?.strokeWidth ?? style.currentItemStrokeWidth) === width ? 'bg-paper text-foreground shadow-sm' : ''}
+                        onClick={() => updateStyle({ currentItemStrokeWidth: width })}
+                      >
                         <span className={`inline-block h-0.5 w-[22px] bg-current w${width}`} />
                       </button>
                     ))}
@@ -2498,7 +2518,13 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Stroke style</span>
                   <div className="flex gap-0.5 rounded-md bg-surface p-0.5 dark:bg-hover [&_button]:flex [&_button]:flex-1 [&_button]:items-center [&_button]:justify-center [&_button]:gap-[3px] [&_button]:rounded-md [&_button]:px-[3px] [&_button]:py-[5px] [&_button]:text-[10.5px] [&_button]:text-muted [&_button]:capitalize">
                     {(['solid', 'dashed', 'dotted'] as StrokeStyle[]).map((stroke) => (
-                      <button key={stroke} className={(selectedElements[0]?.strokeStyle ?? style.currentItemStrokeStyle) === stroke ? 'bg-paper text-foreground shadow-sm' : ''} onClick={() => updateStyle({ currentItemStrokeStyle: stroke })}>
+                      <button
+                        key={stroke}
+                        aria-label={`Stroke style ${stroke}`}
+                        aria-pressed={(selectedElements[0]?.strokeStyle ?? style.currentItemStrokeStyle) === stroke}
+                        className={(selectedElements[0]?.strokeStyle ?? style.currentItemStrokeStyle) === stroke ? 'bg-paper text-foreground shadow-sm' : ''}
+                        onClick={() => updateStyle({ currentItemStrokeStyle: stroke })}
+                      >
                         <span className={`inline-block h-0.5 w-[22px] bg-current${stroke}`} />
                       </button>
                     ))}
@@ -2606,6 +2632,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                     min={10}
                     max={100}
                     step={10}
+                    aria-label="Opacity"
                     value={selectedElements[0]?.opacity ?? style.currentItemOpacity}
                     onChange={(e) => updateStyle({ currentItemOpacity: Number(e.target.value) })}
                   />
