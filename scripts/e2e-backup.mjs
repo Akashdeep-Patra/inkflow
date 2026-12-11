@@ -139,7 +139,7 @@ const SEED_JS = (base) => `
 const DB_JS = `
 (async () => {
   const db = await new Promise((res, rej) => {
-    const r = indexedDB.open("inkflow", 1);
+    const r = indexedDB.open("inkflow");
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   });
   const getAll = (store) => new Promise((res, rej) => {

@@ -1,0 +1,581 @@
+import type { SceneContent, SceneElement } from '../../shared/types'
+
+/**
+ * One Durable Object per live session. It does control only: signalling,
+ * the peer tree, the session clock, keys and one scene snapshot. Drawing
+ * data travels between browsers; the only exception is the relay fallback
+ * for a peer whose WebRTC channel did not open.
+ */
+
+export type CollabRole = 'host' | 'hub' | 'leaf' | 'viewer'
+
+type Peer = {
+  peerId: string
+  name: string
+  role: CollabRole
+  pubkey: string
+  joinedAt: number
+  lastSeen: number
+  rtt: number
+  socket: WebSocket
+}
+
+type SessionRow = {
+  id: string
+  tokenHash: string
+  sceneId: string
+  permission: 'view' | 'edit'
+  hostPublicKey: JsonWebKey
+  hostKeyHash: string
+  createdAt: number
+  expiresAt: number
+  endedAt: number | null
+  endReason: string | null
+  epoch: number
+}
+
+type Ticket = { exp: number; pubkey: string; peerId: string }
+
+const MAX_MESSAGE = 32 * 1024
+const MAX_RATE = 30
+const TICKET_TTL = 2 * 60 * 1000
+const PROMOTE_AT = 9
+const HUB_TARGET = 2
+const MAX_SNAPSHOT = 4 * 1024 * 1024
+
+const json = (value: unknown, status = 200) =>
+  new Response(JSON.stringify(value), {
+    status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+  })
+
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
+export class CollabSession implements DurableObject {
+  private state: DurableObjectState
+  private session: SessionRow | null = null
+  private peers = new Map<string, Peer>()
+  private tickets = new Map<string, Ticket>()
+  private snapshot: SceneContent | null = null
+  private seq = 0
+  private lastParents = ''
+  private rates = new Map<string, { start: number; count: number }>()
+
+  constructor(state: DurableObjectState) {
+    this.state = state
+    state.blockConcurrencyWhile(async () => {
+      this.session = (await state.storage.get<SessionRow>('session')) ?? null
+      this.snapshot = (await state.storage.get<SceneContent>('snapshot')) ?? null
+      this.seq = (await state.storage.get<number>('seq')) ?? 0
+      if (this.session && !this.session.endedAt) await this.armAlarm()
+    })
+  }
+
+  // ---- HTTP -----------------------------------------------------------------
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url)
+    if (url.pathname.endsWith('/create')) return this.create(request)
+    if (url.pathname.endsWith('/join')) return this.join(request)
+    if (url.pathname.endsWith('/info')) return this.info()
+    if (url.pathname.endsWith('/snapshot')) return this.saveSnapshot(request)
+    if (url.pathname.endsWith('/end')) return this.end(request)
+    if (url.pathname.endsWith('/socket')) return this.socket(request)
+    return json({ error: 'Unknown session action.' }, 404)
+  }
+
+  private async create(request: Request): Promise<Response> {
+    const body = (await request.json().catch(() => null)) as {
+      tokenHash?: string
+      sceneId?: string
+      permission?: 'view' | 'edit'
+      hostPublicKey?: JsonWebKey
+      hostKeyHash?: string
+      content?: SceneContent
+      ttlMinutes?: number
+    } | null
+    if (!body?.tokenHash || !body.sceneId || !body.hostPublicKey || !body.hostKeyHash)
+      return json({ error: 'Session details are incomplete.' }, 400)
+    if (this.session && !this.session.endedAt)
+      return json({ error: 'This scene already has a live session.' }, 409)
+    const now = Date.now()
+    const ttl = Math.min(Math.max(Number(body.ttlMinutes) || 60, 5), 240) * 60 * 1000
+    const session: SessionRow = {
+      id: body.tokenHash,
+      tokenHash: body.tokenHash,
+      sceneId: body.sceneId,
+      permission: body.permission === 'edit' ? 'edit' : 'view',
+      hostPublicKey: body.hostPublicKey,
+      hostKeyHash: body.hostKeyHash,
+      createdAt: now,
+      expiresAt: now + ttl,
+      endedAt: null,
+      endReason: null,
+      epoch: 1,
+    }
+    this.session = session
+    this.snapshot = this.cleanContent(body.content) ?? { elements: [], appState: {} }
+    this.seq = 0
+    await this.state.storage.put({ session, snapshot: this.snapshot, seq: this.seq })
+    await this.armAlarm()
+    return json({
+      session: {
+        id: session.id,
+        sceneId: session.sceneId,
+        permission: session.permission,
+        expiresAt: session.expiresAt,
+      },
+    })
+  }
+
+  private async join(request: Request): Promise<Response> {
+    const body = (await request.json().catch(() => null)) as {
+      tokenHash?: string
+      pubkey?: string
+      name?: string
+      peerId?: string
+    } | null
+    const refusal = this.refuse(body?.tokenHash)
+    if (refusal) return refusal
+    if (!body?.pubkey) return json({ error: 'A peer key is required.' }, 400)
+    const peerId = body.peerId?.slice(0, 64) || crypto.randomUUID()
+    const ticket = crypto.randomUUID() + crypto.randomUUID()
+    this.tickets.set(ticket, {
+      exp: Date.now() + TICKET_TTL,
+      pubkey: body.pubkey,
+      peerId,
+    })
+    return json({
+      ticket,
+      peerId,
+      exp: Date.now() + TICKET_TTL,
+      permission: this.session!.permission,
+      sceneId: this.session!.sceneId,
+      expiresAt: this.session!.expiresAt,
+      epoch: this.session!.epoch,
+      seq: this.seq,
+      snapshot: this.snapshot,
+      name: (body.name || 'Guest').slice(0, 40),
+    })
+  }
+
+  private info(): Response {
+    const session = this.session
+    if (!session) return json({ error: 'No such session.' }, 404)
+    return json({
+      live: !session.endedAt,
+      permission: session.permission,
+      sceneId: session.sceneId,
+      expiresAt: session.expiresAt,
+      peers: this.peers.size,
+    })
+  }
+
+  private async saveSnapshot(request: Request): Promise<Response> {
+    const body = (await request.json().catch(() => null)) as
+      | { data?: string; sig?: string }
+      | null
+    if (!this.session || !body?.data || !body.sig)
+      return json({ error: 'Snapshot is incomplete.' }, 400)
+    if (this.session.endedAt) return json({ error: 'This session has ended.' }, 410)
+    if (body.data.length > MAX_SNAPSHOT) return json({ error: 'Snapshot is too large.' }, 413)
+    const ok = await verifySignature(this.session.hostPublicKey, body.data, body.sig)
+    if (!ok) return json({ error: 'Only the host can set the snapshot.' }, 403)
+    const parsed = JSON.parse(body.data) as { seq?: number; content?: SceneContent }
+    const content = this.cleanContent(parsed.content)
+    if (!content) return json({ error: 'Invalid scene content.' }, 400)
+    this.snapshot = content
+    this.seq = Math.max(this.seq, Number(parsed.seq) || 0)
+    await this.state.storage.put({ snapshot: content, seq: this.seq })
+    return json({ ok: true, seq: this.seq })
+  }
+
+  private async end(request: Request): Promise<Response> {
+    const body = (await request.json().catch(() => null)) as
+      | { nonce?: string; sig?: string; reason?: string }
+      | null
+    if (!this.session) return json({ error: 'No such session.' }, 404)
+    if (!body?.nonce || !body.sig) return json({ error: 'A signed nonce is required.' }, 400)
+    const ok = await verifySignature(this.session.hostPublicKey, body.nonce, body.sig)
+    if (!ok) return json({ error: 'Only the host can end the session.' }, 403)
+    await this.finish(body.reason === 'expired' ? 'expired' : 'host')
+    return json({ ok: true })
+  }
+
+  private async socket(request: Request): Promise<Response> {
+    const url = new URL(request.url)
+    const ticket = url.searchParams.get('ticket') || ''
+    const peerId = url.searchParams.get('peer') || ''
+    const pubkey = url.searchParams.get('pubkey') || ''
+    if (request.headers.get('Upgrade') !== 'websocket')
+      return json({ error: 'Expected a WebSocket upgrade.' }, 426)
+    const record = this.tickets.get(ticket)
+    if (!record || record.exp < Date.now() || record.peerId !== peerId)
+      return json({ error: 'The join ticket has expired.' }, 401)
+    if (this.session?.endedAt) return json({ error: 'This session has ended.' }, 410)
+    if (this.peers.size >= 40) return json({ error: 'This session is full.' }, 429)
+    this.tickets.delete(ticket)
+
+    const pair = new WebSocketPair()
+    const client = pair[0]
+    const server = pair[1]
+    server.accept()
+
+    const isHost = (await sha256Hex(pubkey)) === this.session?.hostKeyHash
+    const role: CollabRole = isHost
+      ? 'host'
+      : this.session?.permission === 'view'
+        ? 'viewer'
+        : 'leaf'
+    const peer: Peer = {
+      peerId,
+      name: isHost ? 'Host' : this.session?.permission === 'view' ? 'Viewer' : 'Guest',
+      role,
+      pubkey,
+      joinedAt: Date.now(),
+      lastSeen: Date.now(),
+      rtt: 0,
+      socket: server,
+    }
+    this.peers.set(peerId, peer)
+
+    this.send(peer, {
+      t: 'welcome',
+      selfId: peerId,
+      role: peer.role,
+      epoch: this.session?.epoch ?? 1,
+      permission: this.session?.permission ?? 'view',
+      sceneId: this.session?.sceneId ?? '',
+      expiresAt: this.session?.expiresAt ?? 0,
+      seq: this.seq,
+      snapshot: this.snapshot,
+      peers: this.peerList(),
+    })
+    this.broadcast({ t: 'peer-join', peer: this.publicPeer(peer) }, peerId)
+    void this.retree()
+
+    server.addEventListener('message', (event) => {
+      try {
+        this.onMessage(peer, String(event.data))
+      } catch {
+        /* a broken message never takes the room down */
+      }
+    })
+    server.addEventListener('close', () => void this.drop(peerId, 'closed'))
+    server.addEventListener('error', () => void this.drop(peerId, 'error'))
+
+    return new Response(null, { status: 101, webSocket: client })
+  }
+
+  // ---- WebSocket messages ---------------------------------------------------
+
+  private onMessage(peer: Peer, raw: string) {
+    if (raw.length > MAX_MESSAGE) return void peer.socket.close(1009, 'Message too large')
+    if (!this.allow(peer.peerId)) return void peer.socket.close(1008, 'Too many messages')
+    peer.lastSeen = Date.now()
+    let msg: Record<string, unknown>
+    try {
+      msg = JSON.parse(raw) as Record<string, unknown>
+    } catch {
+      return
+    }
+    switch (msg.t) {
+      case 'heartbeat':
+        this.send(peer, { t: 'heartbeat', at: Date.now() })
+        return
+      case 'rtt':
+        peer.rtt = Math.max(0, Math.min(5000, Number(msg.ms) || 0))
+        if (peer.role === 'hub' || peer.role === 'leaf') void this.retree()
+        return
+      case 'signal': {
+        const target = this.peers.get(String(msg.to ?? ''))
+        if (target) this.send(target, { t: 'signal', from: peer.peerId, data: msg.data })
+        return
+      }
+      case 'relay': {
+        const target = this.peers.get(String(msg.to ?? ''))
+        if (target) this.send(target, { t: 'relay', from: peer.peerId, data: msg.data })
+        return
+      }
+      case 'intent': {
+        if (peer.role === 'viewer') return
+        const host = this.host()
+        if (host && host.peerId !== peer.peerId)
+          this.send(host, { t: 'intent', from: peer.peerId, ops: msg.ops })
+        return
+      }
+      case 'op': {
+        if (peer.role !== 'host' || this.session?.endedAt) return
+        const ops = this.cleanOps(msg.ops)
+        if (!ops.length) return
+        this.seq += 1
+        this.broadcast(
+          {
+            t: 'op',
+            seq: this.seq,
+            epoch: this.session?.epoch ?? 1,
+            from: peer.peerId,
+            ops,
+          },
+          peer.peerId,
+        )
+        void this.state.storage.put('seq', this.seq)
+        return
+      }
+      case 'cur': {
+        if (peer.role === 'viewer' && this.session?.permission !== 'view') return
+        this.broadcast(
+          {
+            t: 'cur',
+            from: peer.peerId,
+            name: peer.name,
+            x: Number(msg.x) || 0,
+            y: Number(msg.y) || 0,
+          },
+          peer.peerId,
+        )
+        return
+      }
+      case 'leave':
+        void this.drop(peer.peerId, 'left')
+        return
+      default:
+        return
+    }
+  }
+
+  private async drop(peerId: string, reason: string) {
+    const peer = this.peers.get(peerId)
+    if (!peer) return
+    this.peers.delete(peerId)
+    try {
+      peer.socket.close(1000, reason)
+    } catch {
+      /* already closed */
+    }
+    // No host, no session: the host browser holds the data.
+    if (peer.role === 'host') {
+      await this.finish('host-left')
+      return
+    }
+    this.broadcast({ t: 'peer-leave', peer: peerId })
+    await this.retree()
+  }
+
+  // ---- tree -----------------------------------------------------------------
+
+  private async retree() {
+    if (!this.session || this.session.endedAt) return
+    const host = this.host()
+    if (!host) return
+    const others = [...this.peers.values()].filter((p) => p.role !== 'host')
+    const editors = others.filter((p) => p.role !== 'viewer')
+    const promote = this.peers.size > PROMOTE_AT ? HUB_TARGET : 0
+    const hubs = editors
+      .filter((p) => p.rtt < 200)
+      .sort((a, b) => a.joinedAt - b.joinedAt)
+      .slice(0, promote)
+      .map((p) => p.peerId)
+    const parents = new Map<string, string | null>()
+    parents.set(host.peerId, null)
+    for (const p of others) {
+      if (hubs.includes(p.peerId)) parents.set(p.peerId, host.peerId)
+      else if (p.role === 'viewer' || hubs.length === 0) parents.set(p.peerId, host.peerId)
+      else {
+        const index = others.indexOf(p) - 1
+        parents.set(p.peerId, hubs[Math.abs(index) % hubs.length] ?? host.peerId)
+      }
+    }
+    const signature = JSON.stringify([...parents.entries()].sort())
+    if (signature === this.lastParents) return
+    this.lastParents = signature
+    this.session.epoch += 1
+    await this.state.storage.put('session', this.session)
+
+    const children = new Map<string, string[]>()
+    for (const [child, parent] of parents) {
+      if (!parent) continue
+      children.set(parent, [...(children.get(parent) ?? []), child])
+    }
+    for (const [peerId, parent] of parents) {
+      const peer = this.peers.get(peerId)
+      if (!peer) continue
+      peer.role =
+        peerId === host.peerId ? 'host' : hubs.includes(peerId) ? 'hub' : peer.role === 'viewer' ? 'viewer' : 'leaf'
+      this.send(peer, {
+        t: 'tree',
+        epoch: this.session.epoch,
+        role: peer.role,
+        selfId: peerId,
+        parent,
+        children: children.get(peerId) ?? [],
+        peers: this.peerList(),
+      })
+    }
+  }
+
+  // ---- helpers --------------------------------------------------------------
+
+  private host(): Peer | undefined {
+    for (const peer of this.peers.values()) if (peer.role === 'host') return peer
+    return undefined
+  }
+
+  private publicPeer(peer: Peer) {
+    return { peerId: peer.peerId, name: peer.name, role: peer.role, pubkey: peer.pubkey }
+  }
+
+  private peerList() {
+    return [...this.peers.values()].map((peer) => this.publicPeer(peer))
+  }
+
+  private send(peer: Peer, message: unknown) {
+    try {
+      peer.socket.send(JSON.stringify(message))
+    } catch {
+      /* the socket is gone; the close handler cleans up */
+    }
+  }
+
+  private broadcast(message: unknown, except?: string) {
+    const text = JSON.stringify(message)
+    for (const peer of this.peers.values()) {
+      if (peer.peerId === except) continue
+      try {
+        peer.socket.send(text)
+      } catch {
+        /* gone */
+      }
+    }
+  }
+
+  private allow(peerId: string): boolean {
+    const now = Date.now()
+    const rate = this.rates.get(peerId)
+    if (!rate || now - rate.start > 1000) {
+      this.rates.set(peerId, { start: now, count: 1 })
+      return true
+    }
+    rate.count += 1
+    return rate.count <= MAX_RATE
+  }
+
+  private refuse(tokenHash?: string): Response | null {
+    if (!this.session || this.session.tokenHash !== tokenHash)
+      return json({ error: 'This link is not a live session.' }, 404)
+    if (this.session.endedAt) return json({ error: 'This session has ended.' }, 410)
+    if (Date.now() > this.session.expiresAt) {
+      void this.finish('expired')
+      return json({ error: 'This session has expired.' }, 410)
+    }
+    return null
+  }
+
+  private cleanContent(value: unknown): SceneContent | null {
+    if (!value || typeof value !== 'object') return null
+    const content = value as Partial<SceneContent>
+    if (!Array.isArray(content.elements) || content.elements.length > 5000) return null
+    const elements = content.elements.filter(
+      (el): el is SceneElement => Boolean(el) && typeof el === 'object' && typeof el.id === 'string',
+    )
+    return {
+      elements,
+      appState: content.appState && typeof content.appState === 'object' ? content.appState : {},
+    }
+  }
+
+  private cleanOps(value: unknown): Array<Record<string, unknown>> {
+    if (!Array.isArray(value)) return []
+    const out: Array<Record<string, unknown>> = []
+    for (const op of value.slice(0, 200)) {
+      if (!op || typeof op !== 'object') continue
+      const entry = op as Record<string, unknown>
+      if (entry.kind === 'delete' && Array.isArray(entry.ids))
+        out.push({ kind: 'delete', ids: entry.ids.slice(0, 200).map(String) })
+      else if (entry.kind === 'upsert' && Array.isArray(entry.elements))
+        out.push({ kind: 'upsert', elements: entry.elements.slice(0, 200) })
+      else if (entry.kind === 'replace' && Array.isArray(entry.elements))
+        out.push({ kind: 'replace', elements: entry.elements.slice(0, 5000) })
+    }
+    return out
+  }
+
+  private async finish(reason: string) {
+    if (!this.session || this.session.endedAt) return
+    this.session.endedAt = Date.now()
+    this.session.endReason = reason
+    await this.state.storage.put({ session: this.session, snapshot: null })
+    this.broadcast({ t: 'session-end', reason })
+    for (const peer of this.peers.values()) {
+      try {
+        peer.socket.close(1000, 'Session ended')
+      } catch {
+        /* gone */
+      }
+    }
+    this.peers.clear()
+    this.snapshot = null
+    await this.state.storage.setAlarm(Date.now() + 30 * 60 * 1000)
+  }
+
+  private async armAlarm() {
+    const at = Math.min(
+      (this.session?.expiresAt ?? Date.now() + 60_000) + 1000,
+      Date.now() + 60_000,
+    )
+    await this.state.storage.setAlarm(at)
+  }
+
+  async alarm() {
+    if (!this.session || this.session.endedAt) return
+    if (Date.now() >= this.session.expiresAt) {
+      await this.finish('expired')
+      return
+    }
+    const now = Date.now()
+    for (const peer of [...this.peers.values()]) {
+      if (now - peer.lastSeen > 45_000) void this.drop(peer.peerId, 'idle')
+    }
+    await this.armAlarm()
+  }
+}
+
+// ---- crypto helpers ---------------------------------------------------------
+
+function base64UrlToBytes(text: string): Uint8Array {
+  const padded = text.replace(/-/g, '+').replace(/_/g, '/')
+  const binary = atob(padded + '='.repeat((4 - (padded.length % 4)) % 4))
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+/** SHA-256 of the key text, hex. The route stores the same value. */
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+export async function verifySignature(
+  key: JsonWebKey,
+  data: string,
+  signature: string,
+): Promise<boolean> {
+  try {
+    const cryptoKey = await crypto.subtle.importKey(
+      'jwk',
+      key,
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify'],
+    )
+    return await crypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      cryptoKey,
+      base64UrlToBytes(signature).buffer as ArrayBuffer,
+      new TextEncoder().encode(data).buffer as ArrayBuffer,
+    )
+  } catch {
+    return false
+  }
+}

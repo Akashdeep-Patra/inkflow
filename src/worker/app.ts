@@ -3,6 +3,7 @@ import type { FreebuffUser } from '@freebuff/auth'
 import { Hono, type Context, type Next } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { appOrigin, currentUser, isLocalPreview, type Env } from './auth'
+import { collabRoutes } from './collab/routes'
 import {
   DEFAULT_SETTINGS,
   ensureSchema,
@@ -220,6 +221,9 @@ export function createApp(authenticate: Authenticate = currentUser) {
       onError: (c) => c.json({ error: 'Request is too large.' }, 413),
     }),
   )
+
+  // Live sessions are public: the link token is the whole permission to join.
+  app.route('/', collabRoutes())
 
   const canWrite = (c: Context<AppContext>, roles: Set<string>) =>
     roles.has(c.get('role'))

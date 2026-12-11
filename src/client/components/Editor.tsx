@@ -78,6 +78,9 @@ import { CommandPalette, type Command } from './CommandPalette'
 import { EditorSkeleton } from './Skeleton'
 import { CommentsPanel } from './CommentsPanel'
 import { ShareDialog } from './ShareDialog'
+import { startLiveSession } from '../collab/session'
+import { applyOps } from '../collab/ops'
+import { useCollab } from '../collab/useCollab'
 import { Input } from './Input'
 import {
   Dialog,
@@ -367,6 +370,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const [status, setStatus] = useState<'saved' | 'saving' | 'error' | 'loading'>('loading')
   const [error, setError] = useState('')
   const [readOnly, setReadOnly] = useState(false)
+  const [sessionEnded, setSessionEnded] = useState(false)
   // One switch freezes the whole scene: no draw, move, resize, style, delete
   // or undo until it is turned off again.
   const [sceneLocked, setSceneLocked] = useState(false)
@@ -513,6 +517,38 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     useSnackbarStore.getState().success(message)
   }, [])
 
+  // ---- live session -------------------------------------------------------
+  const collab = useCollab({
+    name: token ? 'Guest' : 'Host',
+    getElements: () => elementsRef.current,
+    getContent: () => ({
+      elements: elementsRef.current,
+      appState: { ...styleRef.current, viewBackgroundColor: styleRef.current.viewBackgroundColor, theme, gridSize: grid },
+    }),
+    onRemoteOps: (ops) => {
+      const next = applyOps(elementsRef.current, ops)
+      elementsRef.current = next
+      setElements(next)
+      return next
+    },
+    onSnapshot: (content) => {
+      const next = prepareElements(content.elements, theme)
+      elementsRef.current = next
+      setElements(next)
+      const background = content.appState?.viewBackgroundColor
+      if (typeof background === 'string') setStyle((s) => ({ ...s, viewBackgroundColor: background }))
+    },
+    onEnd: () => {
+      setSessionEnded(true)
+      if (token) {
+        elementsRef.current = []
+        setElements([])
+        setSelected([])
+      }
+    },
+  })
+  const { start: startCollab, end: endCollab, notify: notifyCollab, setCursor: sendCursor } = collab
+
   // ---- load ---------------------------------------------------------------
   useEffect(() => {
     let live = true
@@ -521,20 +557,9 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     void (async () => {
       try {
         if (token) {
-          const data = await api.publicScene(token)
-          if (!live) return
-          setElements(prepareElements(data.scene.content.elements, theme))
-          setTitle(data.scene.title)
-          setReadOnly(data.permission !== 'edit')
-          setVersion(data.scene.version)
-          const app = data.scene.content.appState
-          setStyle((s) => {
-            const next = app.viewBackgroundColor ? { ...s, viewBackgroundColor: app.viewBackgroundColor! } : s
-            if (theme === 'dark' && (next.currentItemStrokeColor || '').toLowerCase() === LIGHT_STROKE_DEFAULT) return { ...next, currentItemStrokeColor: DARK_STROKE_DEFAULT }
-            if (theme === 'light' && (next.currentItemStrokeColor || '').toLowerCase() === DARK_STROKE_DEFAULT) return { ...next, currentItemStrokeColor: LIGHT_STROKE_DEFAULT }
-            return next
-          })
-          if (app.gridSize !== undefined) setGrid(app.gridSize ?? null)
+          // A guest gets the scene from the session object, never from disk.
+          setTitle('Live scene')
+          startCollab(token)
           setStatus('saved')
         } else {
           const data = await api.scene(sceneId)
@@ -571,8 +596,60 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     })()
     return () => {
       live = false
+      if (token) collab.stop()
     }
-  }, [sceneId, token])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sceneId, startCollab, theme, token])
+
+  // A guest learns its rights from the session, not from the link.
+  useEffect(() => {
+    if (!token || !collab.session) return
+    setReadOnly(collab.session.permission !== 'edit')
+    loadedRef.current = true
+    setStatus('saved')
+  }, [collab.session, token])
+
+  // Send local changes into the session. Remote changes move the shadow
+  // first, so they are never echoed back as a new edit.
+  useEffect(() => {
+    if (collab.status !== 'live' && collab.status !== 'reconnecting') return
+    notifyCollab(elements)
+  }, [elements, collab.status, notifyCollab])
+
+  // Peer cursors use the same world transform as the canvas.
+  useEffect(() => {
+    const node = wrapperRef.current
+    if (!node || !collab.session) return
+    const onMove = (event: PointerEvent) => {
+      const rect = node.getBoundingClientRect()
+      const v = viewRef.current
+      sendCursor((event.clientX - rect.left) / v.zoom + v.scrollX, (event.clientY - rect.top) / v.zoom + v.scrollY)
+    }
+    node.addEventListener('pointermove', onMove)
+    return () => node.removeEventListener('pointermove', onMove)
+  }, [collab.session, sendCursor])
+
+  const startSession = useCallback(
+    async (permission: 'view' | 'edit') => {
+      const content = {
+        elements: elementsRef.current,
+        appState: { ...styleRef.current, viewBackgroundColor: styleRef.current.viewBackgroundColor, theme, gridSize: grid },
+      }
+      const session = await startLiveSession({
+        sceneId,
+        workspaceId: workspace?.workspace.id ?? 'local',
+        permission,
+        content,
+      })
+      startCollab(session.token, session.keyPair)
+    },
+    [grid, sceneId, startCollab, theme, workspace],
+  )
+
+  const endSession = useCallback(async () => {
+    await endCollab()
+    setSessionEnded(false)
+  }, [endCollab])
 
   // ---- autosave -----------------------------------------------------------
   const persist = useCallback(
@@ -2374,6 +2451,21 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
       <div className="relative min-h-0 flex-1 overflow-hidden">
 
+        {collab.status !== 'idle' && collab.status !== 'ended' && (
+          <div className="pointer-events-none absolute inset-x-0 top-[60px] z-20 flex justify-center p-2">
+            <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-line bg-paper/95 px-3 py-1.5 text-[12px] shadow-sm">
+              <span className="size-2 rounded-full bg-accent" aria-hidden />
+              <span>Live session · {collab.peers.filter((peer) => peer.peerId !== collab.session?.selfId).length} here</span>
+              {collab.session?.role === 'host' ? (
+                <button type="button" className="text-destructive" onClick={() => void endSession()}>End</button>
+              ) : (
+                <span className="text-muted">{collab.session?.permission === 'edit' ? 'You can edit' : 'View only'}</span>
+              )}
+              {collab.status === 'reconnecting' && <span className="text-muted">Reconnecting…</span>}
+            </div>
+          </div>
+        )}
+
         <div
           className={`absolute inset-0 overflow-hidden bg-paper touch-none ${sceneLocked ? 'cursor-default' : tool === 'select' ? 'cursor-default' : tool === 'hand' ? 'cursor-grab active:cursor-grabbing' : tool === 'text' ? 'cursor-text' : tool === 'eraser' ? 'cursor-cell' : 'cursor-crosshair'}`}
           role="application"
@@ -2504,6 +2596,21 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                 )
               })()}
             </svg>
+          )}
+
+          {collab.cursors.length > 0 && (
+            <div className="pointer-events-none absolute inset-0 z-10">
+              {collab.cursors.map((cursor) => (
+                <div
+                  key={cursor.peerId}
+                  className="absolute"
+                  style={{ left: (cursor.x - view.scrollX) * view.zoom, top: (cursor.y - view.scrollY) * view.zoom }}
+                >
+                  <span className="block size-2.5 rounded-full border border-paper bg-accent" />
+                  <span className="mt-0.5 block rounded bg-paper/90 px-1 text-[10.5px] text-foreground shadow-sm">{cursor.name}</span>
+                </div>
+              ))}
+            </div>
           )}
 
           {rubber && (
@@ -3138,10 +3245,36 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         </div>
       </div>
 
+      {(sessionEnded || (token && collab.status === 'ended')) && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-paper/95 p-6">
+          <div className="flex max-w-[420px] flex-col items-center gap-2 text-center">
+            <h2 className="m-0">This session has ended</h2>
+            <p className="text-muted text-sm">
+              The host ended the live session. Nothing was saved in this browser, so the scene is gone.
+            </p>
+            <Button type="button" onClick={onExit}>Back to my scenes</Button>
+          </div>
+        </div>
+      )}
       {panel === 'share' && (
         <ShareDialog
           sceneId={sceneId}
           sceneTitle={title}
+          live={
+            collab.token
+              ? {
+                  url: `${location.origin}/s/${collab.token}`,
+                  selfId: collab.session?.selfId ?? '',
+                  permission: collab.session?.permission ?? 'view',
+                  role: collab.session?.role ?? 'leaf',
+                  peers: collab.peers,
+                  expiresAt: collab.session?.expiresAt ?? 0,
+                  status: collab.status,
+                }
+              : null
+          }
+          onStart={startSession}
+          onEnd={endSession}
           onClose={() => setPanel('none')}
         />
       )}

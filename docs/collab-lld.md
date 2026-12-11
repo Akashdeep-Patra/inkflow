@@ -1,0 +1,167 @@
+# Live collaboration: low-level design
+
+Design G from the plan: a WebRTC star until 8 peers, then two sub-hubs. Drawing data
+travels between browsers. The server does control only: signalling, the peer tree, the
+session clock, keys and one snapshot.
+
+## 1. Objects and roles
+
+| Object | Where | Job |
+| --- | --- | --- |
+| `CollabSession` | Durable Object, one per session | Signalling, tree shape, clock, keys, snapshot |
+| Host | the browser that starts the session | The only writer. Assigns `seq`. Saves the scene. |
+| Hub | a promoted guest | Forwards ops to its leaves, cursors up to the host |
+| Leaf | a normal guest | Sends intents to its parent, draws what it receives |
+| Viewer | a guest on a view-only link | Receives only. `intent` is dropped by the object. |
+
+Files:
+
+- `src/worker/collab/sessionObject.ts` — the Durable Object
+- `src/worker/collab/routes.ts` — `/api/sessions` routes on the Hono app
+- `src/client/collab/keys.ts` — ECDSA P-256 keys, sign, verify, hashes
+- `src/client/collab/hostKeyStore.ts` — the host key, in IndexedDB store `collab`
+- `src/client/collab/session.ts` — start, join, end, snapshot, socket URL
+- `src/client/collab/peer.ts` — one WebRTC link
+- `src/client/collab/collab.ts` — the state machine
+- `src/client/collab/ops.ts` — diff and apply
+- `src/client/collab/useCollab.ts` — the React hook the editor uses
+
+## 2. Durable Object state
+
+| Key | Shape | Notes |
+| --- | --- | --- |
+| `session` | `{ id, tokenHash, sceneId, permission, hostPublicKey, hostKeyHash, createdAt, expiresAt, endedAt, endReason, epoch }` | `tokenHash` is SHA-256 of the link token, so the token never rests. |
+| `snapshot` | `{ elements, appState }` | At most 4 MB. Replaced by the host every 5 s. |
+| `seq` | number | Highest op number the host sent. |
+
+Memory only (lost on a restart, rebuilt by reconnects): `peers`, `tickets`, `rates`.
+A ticket lives 2 minutes and is deleted when its socket opens.
+
+The alarm runs every 60 s and at `expiresAt`. It drops peers idle for 45 s and ends the
+session at its time limit. The host socket closing ends the session at once.
+
+## 3. Routes
+
+| Route | Body | Reply |
+| --- | --- | --- |
+| `POST /api/sessions` | `{ sceneId, permission, hostPublicKey, content, ttlMinutes }` | 201 `{ token, session }`, 409 if a session is live |
+| `GET /api/sessions/:token` | — | `{ live, permission, sceneId, expiresAt, peers }` |
+| `POST /api/sessions/:token/join` | `{ pubkey, name, peerId? }` | `{ ticket, peerId, permission, epoch, seq, snapshot }`, 410 when over |
+| `GET /api/sessions/:token/socket` | query `ticket, peer, pubkey` | 101 upgrade, 401 expired ticket, 410 ended |
+| `POST /api/sessions/:token/snapshot` | `{ data, sig }` | 200, 403 if the signature is not the host's |
+| `POST /api/sessions/:token/end` | `{ nonce, sig }` | 200, 403 if the signature is not the host's |
+
+`data` is the exact JSON text the host signed: `{"seq":n,"content":{...}}`.
+Every POST checks the origin. The socket checks `Upgrade: websocket`.
+
+## 4. Signalling messages
+
+Client to object:
+
+```ts
+{ t: 'heartbeat' }
+{ t: 'rtt', ms }
+{ t: 'signal', to: peerId, data: { type: 'offer'|'answer', sdp } | { type: 'candidate', candidate } }
+{ t: 'relay', to: peerId, data: unknown }      // a fallback when a channel is not open
+{ t: 'intent', ops: CollabOp[] }                // guest change, goes to the host
+{ t: 'op', seq, epoch, ops }                    // host only
+{ t: 'cur', x, y }
+{ t: 'leave' }
+```
+
+Object to client:
+
+```ts
+{ t: 'welcome', selfId, role, epoch, permission, sceneId, expiresAt, seq, snapshot, peers }
+{ t: 'tree', epoch, role, selfId, parent, children, peers }
+{ t: 'peer-join', peer: { peerId, name, role, pubkey } }
+{ t: 'peer-leave', peer: peerId }
+{ t: 'signal', from, data }
+{ t: 'relay', from, data }
+{ t: 'op', seq, epoch, from, ops }
+{ t: 'intent', from, ops }
+{ t: 'cur', from, name, x, y }
+{ t: 'session-end', reason }
+```
+
+Limits: 32 KB per message, 30 messages a second per peer, 40 peers, 200 elements per op
+batch, 5000 elements per snapshot.
+
+## 5. Data plane
+
+- One `RTCDataChannel` per parent-child pair, ordered, reliable. Only the parent offers.
+- Ops: `{ t:'op', seq, epoch, from, ops }` where an op is `{ kind:'upsert', elements }`,
+  `{ kind:'delete', ids }` or `{ kind:'replace', elements }`. The host assigns `seq`.
+  A guest drops an op whose `epoch` is older, or whose `seq` it already applied.
+- Cursors: 8 a second, not sequenced. A cursor older than 4 s is removed.
+- Fallback: when a channel is not open, the same message goes through `relay` and the
+  object forwards it to one peer. This is what makes the first seconds reliable and
+  what keeps a strict network working.
+- Signatures: the host signs snapshots and the end request. Ops are not signed one by
+  one: the socket is authenticated by the ticket, and a guest can only send intents.
+  This is a deliberate deviation from the plan. Signing 20 op batches a second would
+  cost more CPU than the data it protects.
+
+## 6. Tree
+
+```text
+host ── hub A ── leaves 1-6
+     └─ hub B ── leaves 7-10
+```
+
+- At 9 or more peers the object picks 2 hubs: the two oldest peers with RTT below
+  200 ms. Viewers always stay on the host.
+- Each peer gets its own `tree` message with `parent` and `children`, so no peer learns
+  the whole map. The epoch rises on every change.
+- A hub that leaves sends its leaves back to the host. The object re-trees at most once
+  every 30 s.
+- The host keeps its hub links if the room shrinks.
+
+## 7. Access rule
+
+1. `POST /api/sessions` takes the host public key and the first snapshot. The host key
+   lives in IndexedDB (`collab` store) under the workspace, so only that browser can be
+   the host of its own session.
+2. The guest opens `/s/<token>`. `POST join` gives a ticket, a `peerId` in
+   `sessionStorage` and a throwaway key.
+3. `welcome` carries the snapshot. The guest editor never writes IndexedDB: the editor's
+   `persist()` returns early in link mode, and there is no other write path.
+4. End: the host button, 3 minutes without the host, or 60 minutes. The object sends
+   `session-end`, closes every socket and clears the snapshot. A later join gets 410.
+5. The guest client clears the elements, clears the cursors and shows "This session has
+   ended". A reload asks again and gets 410.
+
+Verified: a guest browser had 0 scenes in IndexedDB after a session, while the host had
+the scene with the guest's shape in it.
+
+## 8. Failure cases
+
+| Case | Behaviour |
+| --- | --- |
+| Host tab closes | The object sees the host socket close and ends the session. |
+| Guest socket drops | The client re-joins up to 5 times with backoff, then shows a failure note. |
+| Data channel fails | Ops go through `relay`; cursors still use the socket. |
+| Object restarts | `session`, `snapshot` and `seq` reload from storage. Guests re-join with a new ticket. |
+| Bad op | Dropped by `cleanOps`. A peer over 30 messages a second is closed. |
+| Two guests on one shape | The host applies them in arrival order, then broadcasts. Last write wins. |
+| WebRTC blocked | The relay carries ops, so the session still works; only the direct path is lost. |
+
+## 9. Performance
+
+| Measure | Target | Notes |
+| --- | --- | --- |
+| Op size | under 1 KB | Whole elements, only what changed |
+| Cursor rate | 8 a second | 120 ms throttle |
+| Host uplink | under 60 KB/s at 10 people | 10 × 6 KB/s |
+| Snapshot | every 5 s, only when changed | Signed, 4 MB cap |
+| Signalling | a few KB per join | Never carries drawing data |
+
+## 10. What is not built yet
+
+- TURN. Only Google STUN is configured; a strict network falls back to the relay.
+- Host handover. The plan says no host, no session.
+- A debug overlay with role, epoch, parent and seq. The object sends everything needed;
+  the UI does not show it yet.
+- Durable Object deploy. The binding and migration are in `wrangler.jsonc`, and the
+  class is exported from `src/server.ts`. Freebuff Sites cannot host an arbitrary
+  Durable Object class, so this feature runs on the Cloudflare account.

@@ -3,7 +3,7 @@ import type { Comment, LibraryItem, Scene, SceneContent } from '../../shared/typ
 import { DEFAULT_SETTINGS, normalizeIndex } from './normalize'
 
 const DB_NAME = 'inkflow'
-const DB_VERSION = 1
+const DB_VERSION = 2
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -14,6 +14,8 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('scenes')) db.createObjectStore('scenes', { keyPath: 'id' })
       if (!db.objectStoreNames.contains('comments')) db.createObjectStore('comments', { keyPath: 'id' })
       if (!db.objectStoreNames.contains('library')) db.createObjectStore('library', { keyPath: 'id' })
+      // Host keys for live sessions, one per workspace.
+      if (!db.objectStoreNames.contains('collab')) db.createObjectStore('collab')
     }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)

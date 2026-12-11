@@ -4,6 +4,7 @@ import type { FreebuffAuth, FreebuffUser } from '@freebuff/auth'
 export type Env = {
   ASSETS: Fetcher
   DB?: D1Database
+  SESSIONS?: DurableObjectNamespace
   ALLOW_OPEN_ACCESS?: string
   FREEBUFF_CLIENT_ID?: string
   FREEBUFF_ISSUER?: string

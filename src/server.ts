@@ -1,5 +1,6 @@
 import server from '@tanstack/react-start/server-entry'
 import { createApp } from './worker/app'
+export { CollabSession } from './worker/collab/sessionObject'
 import { getAuth, type Env } from './worker/auth'
 
 /**
