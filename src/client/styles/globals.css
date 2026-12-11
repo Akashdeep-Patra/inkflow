@@ -45,7 +45,7 @@
   --color-success-soft: var(--success-soft);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
-  --color-warning: #b45309;
+  --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
   --color-star: var(--star);
   --color-star-soft: var(--star-soft);
@@ -89,31 +89,36 @@
 }
 
 :root {
-  --accent: #c2410c;
-  --accent-strong: #9a3412;
-  --accent-soft: #fce3cf;
-  --ink: #2a2318;
-  --muted: #7a6f63;
-  --line: #e3d9c9;
-  --paper: #fdfbf7;
-  --surface: #f6efe4;
+  /* Light theme: burnt orange for action, apricot for soft fills, honey gold
+     for the paper, lines and canvas. Darker steps lean orange, lighter steps
+     lean gold. */
+  --accent: #bc5509;
+  --accent-strong: #8f3a05;
+  --accent-soft: #fbddbe;
+  --ink: #2a1f10;
+  --muted: #7c6845;
+  --line: #e8d6b2;
+  --paper: #fffcf5;
+  --surface: #fbf3e4;
   /* Canvas colour of the editor. The card picture uses the same colour. */
-  --canvas-bg: #ffffff;
+  --canvas-bg: #fffdf7;
   /* Picture backdrop for shape and scene previews. It stays light in both
      themes, so a dark drawing on a light page stays readable. */
-  --preview-paper: #faf7f1;
-  --sidebar: #efe6d8;
-  --hover: #f0e9dd;
+  --preview-paper: #fff8e8;
+  --sidebar: #fcf2e0;
+  --hover: #f8ead5;
   --elevated: #ffffff;
   --danger: #dc2626;
-  --danger-soft: #fdecec;
-  --success-soft: #e7f6ec;
-  --info: #1f6feb;
-  --info-soft: #e8f0fe;
-  --warning-soft: #fdf3e3;
-  --success: #16a34a;
-  --star: #e8a52b;
-  --star-soft: #fdf0d5;
+  --danger-soft: #fdecea;
+  --success-soft: #e9f6e8;
+  --info: #2563eb;
+  --info-soft: #eaf0fd;
+  --warning: #a34a06;
+  --warning-soft: #fff2d2;
+  --slider-track: #e8d5b4;
+  --success: #15803d;
+  --star: #de9b0c;
+  --star-soft: #fff0c2;
   --radius: 14px;
   /* Control scale (shadcn-style). One height per size, shared by buttons,
      icon buttons, inputs and the search box. */
@@ -126,22 +131,22 @@
   --radius-md: 8px;
   --radius-lg: 10px;
   --control-gap: 8px;
-  /* Dashboard palette: warm neutrals with a clear accent (light theme). */
-  --dash-bg: #fbfaf9;
+  /* Dashboard palette: gold paper, orange action, apricot highlights. */
+  --dash-bg: #fef9f0;
   --card-bg: #ffffff;
-  --side-bg: #f7f6f4;
-  --side-line: #e7e5e4;
-  --side-fg: #57534e;
-  --side-fg-strong: #1c1917;
-  --side-icon: #78716c;
-  --side-hover: #efeeec;
-  --side-active: #fbe9dd;
-  --side-active-fg: #9a3412;
-  --side-active-icon: #c2410c;
-  --side-chip: #e9e7e4;
-  --side-chip-fg: #57534e;
+  --side-bg: #faeccf;
+  --side-line: #eedcb8;
+  --side-fg: #6e5836;
+  --side-fg-strong: #302211;
+  --side-icon: #8b7350;
+  --side-hover: #f7e7c6;
+  --side-active: #fbd9b0;
+  --side-active-fg: #8f3a05;
+  --side-active-icon: #bc5509;
+  --side-chip: #f4e5cb;
+  --side-chip-fg: #6e5836;
   /* Editor scene colours that live in tokens, never hard-coded in a component. */
-  --fill-default: #ffec99;
+  --fill-default: #ffe08a;
   --embed-frame: #868e96;
   --laser: #e03131;
   --lasso-fill: rgba(59, 130, 246, 0.08);
@@ -170,7 +175,9 @@ body.theme-dark {
   --success-soft: #1a2e1f;
   --info: #60a5fa;
   --info-soft: #1a2433;
+  --warning: #fbbf24;
   --warning-soft: #2a1f12;
+  --slider-track: #57534e;
   --accent: #fb923c;
   --accent-strong: #f97316;
   --accent-soft: #431407;
@@ -255,6 +262,38 @@ body.theme-dark {
   }
   ::selection {
     background: var(--accent-soft);
+  }
+  /* Sliders use the palette, not the browser's grey track. */
+  input[type='range'] {
+    appearance: none;
+    height: 18px;
+    background: transparent;
+  }
+  input[type='range']::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--slider-track);
+  }
+  input[type='range']::-webkit-slider-thumb {
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    margin-top: -4px;
+    border-radius: 999px;
+    background: var(--accent);
+    border: 2px solid var(--paper);
+  }
+  input[type='range']::-moz-range-track {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--slider-track);
+  }
+  input[type='range']::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    background: var(--accent);
+    border: 2px solid var(--paper);
   }
 }
 

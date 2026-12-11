@@ -183,9 +183,9 @@ const DEFAULT_STATE = {
   viewBackgroundColor: '#ffffff',
 }
 
-const LIGHT_CANVAS_SWATCHES = ['#ffffff', '#f8f8f6', '#fff9e6', '#eef6f0', '#eaf2fb', '#f6eefb']
+const LIGHT_CANVAS_SWATCHES = ['#ffffff', '#fffdf7', '#fff6e2', '#ffeccb', '#f9e4cf', '#f2e6d5']
 const DARK_CANVAS_SWATCHES = ['#1c1917', '#0c0a09', '#292524', '#1a1614', '#26201c', '#0f0d0b']
-const LIGHT_CANVAS_DEFAULT = '#ffffff'
+const LIGHT_CANVAS_DEFAULT = '#fffdf7'
 const DARK_CANVAS_DEFAULT = '#1c1917'
 const LIGHT_STROKE_DEFAULT = '#1e1e1e'
 const DARK_STROKE_DEFAULT = '#e5e5e5'
@@ -2203,7 +2203,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                           handle.includes('w') ? topLeft.x : handle.includes('e') ? topLeft.x + w : topLeft.x + w / 2
                         const hy =
                           handle.includes('n') ? topLeft.y : handle.includes('s') ? topLeft.y + h : topLeft.y + h / 2
-                        return <rect key={handle} x={hx - 4} y={hy - 4} width={8} height={8} className="fill-white stroke-accent" />
+                        return <rect key={handle} x={hx - 4} y={hy - 4} width={8} height={8} strokeWidth={1.5} className="fill-white stroke-accent" />
                       })}
                     {selected.length === 1 && (selectedElements[0]?.type === 'arrow' || selectedElements[0]?.type === 'line') && selectedElements[0]?.points && (
                       <>
@@ -2475,7 +2475,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                       {BACKGROUND_COLORS.map((color) => (
                         <button
                           key={color}
-                          className={`relative size-6 overflow-hidden rounded-md border-[1.5px] border-black/10 transition-shadow hover:ring-2 hover:ring-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none${color === 'transparent' ? 'bg-[repeating-conic-gradient(#e9e9e9_0_25%,#fff_0_50%)] bg-[length:10px_10px]' : ''}${(selectedElements[0]?.backgroundColor ?? '') === color ? ' shadow-[0_0_0_2px_var(--paper),0_0_0_3.5px_var(--accent)]' : ''}`}
+                          className={`relative size-6 overflow-hidden rounded-md border-[1.5px] border-black/10 transition-shadow hover:ring-2 hover:ring-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none${color === 'transparent' ? 'bg-[repeating-conic-gradient(var(--line)_0_25%,var(--paper)_0_50%)] bg-[length:10px_10px]' : ''}${(selectedElements[0]?.backgroundColor ?? '') === color ? ' shadow-[0_0_0_2px_var(--paper),0_0_0_3.5px_var(--accent)]' : ''}`}
                           style={{ background: color === 'transparent' ? undefined : color }}
                           onClick={() => updateStyle({ currentItemBackgroundColor: color })}
                           aria-label={`Fill ${color}`}
@@ -2491,7 +2491,17 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                     <div className="flex gap-0.5 rounded-md bg-surface p-0.5 dark:bg-hover [&_button]:flex [&_button]:flex-1 [&_button]:items-center [&_button]:justify-center [&_button]:gap-[3px] [&_button]:rounded-md [&_button]:px-[3px] [&_button]:py-[5px] [&_button]:text-[10.5px] [&_button]:text-muted [&_button]:capitalize">
                       {(['hachure', 'cross-hatch', 'solid'] as FillStyle[]).map((fill) => (
                         <button key={fill} className={(selectedElements[0]?.fillStyle ?? style.currentItemFillStyle) === fill ? 'bg-paper text-foreground shadow-sm' : ''} onClick={() => updateStyle({ currentItemFillStyle: fill })}>
-                          <span className={`mr-1 inline-block size-3 rounded-[3px] border border-current align-middle${fill}`} />
+                          <span
+                          className="mr-1 inline-block size-3 rounded-[3px] border border-current align-middle"
+                          style={{
+                            background:
+                              fill === 'solid'
+                                ? 'currentColor'
+                                : fill === 'cross-hatch'
+                                  ? 'repeating-linear-gradient(45deg, currentColor 0 1px, transparent 1px 4px), repeating-linear-gradient(-45deg, currentColor 0 1px, transparent 1px 4px)'
+                                  : 'repeating-linear-gradient(45deg, currentColor 0 1px, transparent 1px 4px)',
+                          }}
+                        />
                           {fill === 'hachure' ? 'Hachure' : fill === 'cross-hatch' ? 'Cross' : 'Solid'}
                         </button>
                       ))}
@@ -2509,7 +2519,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                         className={(selectedElements[0]?.strokeWidth ?? style.currentItemStrokeWidth) === width ? 'bg-paper text-foreground shadow-sm' : ''}
                         onClick={() => updateStyle({ currentItemStrokeWidth: width })}
                       >
-                        <span className={`inline-block h-0.5 w-[22px] bg-current w${width}`} />
+                        <span className="inline-block w-[22px] rounded-full bg-current" style={{ height: width }} />
                       </button>
                     ))}
                   </div>
@@ -2525,7 +2535,10 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                         className={(selectedElements[0]?.strokeStyle ?? style.currentItemStrokeStyle) === stroke ? 'bg-paper text-foreground shadow-sm' : ''}
                         onClick={() => updateStyle({ currentItemStrokeStyle: stroke })}
                       >
-                        <span className={`inline-block h-0.5 w-[22px] bg-current${stroke}`} />
+                        <span
+                          className="inline-block w-[22px]"
+                          style={{ borderTop: `2px ${stroke} currentColor` }}
+                        />
                       </button>
                     ))}
                   </div>
