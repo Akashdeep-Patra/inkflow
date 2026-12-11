@@ -79,6 +79,14 @@
   --animate-out: inkflow-out 100ms ease-in;
   --animate-snackbar-in: snackbar-in 220ms cubic-bezier(0.21, 1.02, 0.73, 1);
   --animate-snackbar-out: snackbar-out 160ms ease-in;
+  /* Laser pointer trail: each segment fades on its own delay, so the trail
+     melts from the tail to the head instead of vanishing in one blink. */
+  --animate-laser-fade: laser-fade 1100ms linear forwards;
+
+  @keyframes laser-fade {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
 
   @keyframes snackbar-in {
     from { opacity: 0; transform: translateY(12px) scale(0.97); }

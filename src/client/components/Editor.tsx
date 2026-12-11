@@ -1411,11 +1411,12 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       // Fade the trail out smoothly, like the Excalidraw laser pointer.
       setLaserFading(true)
       if (laserFadeTimer.current) window.clearTimeout(laserFadeTimer.current)
+      // Head delay (520ms) + fade length (1100ms), then clear the trail.
       laserFadeTimer.current = window.setTimeout(() => {
         laserFadeTimer.current = null
         setLaserFading(false)
         setLaser([])
-      }, 1200)
+      }, 1700)
     } else {
       setLaser([])
     }
@@ -2350,21 +2351,51 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             />
           )}
 
-          {laser.length > 1 && (
-            <svg className={`pointer-events-none absolute inset-0 h-full w-full${laserFading ? 'animate-[laserFadeOut_1200ms_ease-out_forwards]' : ''}`}>
-              <polyline
-                points={laser.map((point) => {
-                  const spot = toScreen(point.x, point.y)
-                  return `${spot.x},${spot.y}`
-                }).join(' ')}
-                fill="none"
-                stroke={tokenColor('--laser') || '#e03131'}
-                strokeWidth="3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          )}
+          {laser.length > 1 &&
+            (() => {
+              const color = tokenColor('--laser') || '#e03131'
+              const spots = laser.map((point) => toScreen(point.x, point.y))
+              // Drop points closer than 2 screen px: a slow drag must not
+              // render hundreds of segments that never show.
+              const trail = spots.filter(
+                (spot, index) =>
+                  index === 0 ||
+                  Math.hypot(spot.x - spots[index - 1].x, spot.y - spots[index - 1].y) >= 2,
+              )
+              if (trail.length < 2) return null
+              // The tail starts fading first, the head last: a comet trail.
+              const delay = 520 / Math.max(1, trail.length - 2)
+              return (
+                <svg
+                  data-laser-trail
+                  className="pointer-events-none absolute inset-0 h-full w-full"
+                  style={{ filter: `drop-shadow(0 0 6px ${color})` }}
+                >
+                  {trail.slice(1).map((spot, index) => (
+                    <line
+                      key={index}
+                      x1={trail[index].x}
+                      y1={trail[index].y}
+                      x2={spot.x}
+                      y2={spot.y}
+                      stroke={color}
+                      strokeWidth={3}
+                      strokeLinecap="round"
+                      className={laserFading ? 'animate-laser-fade' : undefined}
+                      style={laserFading ? { animationDelay: `${Math.round(index * delay)}ms` } : undefined}
+                    />
+                  ))}
+                  <circle
+                    cx={trail[trail.length - 1].x}
+                    cy={trail[trail.length - 1].y}
+                    r={4.5}
+                    fill={color}
+                    className={laserFading ? 'animate-laser-fade' : undefined}
+                    style={laserFading ? { animationDelay: '520ms' } : undefined}
+                  />
+                </svg>
+              )
+            })()}
 
           {lassoPoints.length > 1 && (
             <svg className="pointer-events-none absolute inset-0 h-full w-full">
