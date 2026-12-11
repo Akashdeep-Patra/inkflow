@@ -27,6 +27,17 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dial
 import { Modal } from './ui/modal'
 import { Avatar, AvatarFallback } from './ui/avatar'
 
+/**
+ * One row style for every sidebar link, so the library list and the footer
+ * tools stay the same height and share the same hover and active colours.
+ */
+const SIDEBAR_ITEM =
+  'flex min-h-8 w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] font-medium text-side-fg transition-colors outline-none hover:bg-side-hover hover:text-side-fg-strong focus-visible:ring-2 focus-visible:ring-ring data-[active=true]:bg-side-active data-[active=true]:font-semibold data-[active=true]:text-side-active-fg [&_svg]:shrink-0 [&_svg]:text-side-icon data-[active=true]:[&_svg]:text-side-active-icon'
+
+const SIDEBAR_CHIP =
+  'ml-auto shrink-0 rounded-full bg-side-chip px-[7px] py-px text-[10.5px] leading-[1.6] font-medium whitespace-nowrap text-side-chip-foreground'
+
+
 export function Dashboard({
   session,
   data,
@@ -399,25 +410,25 @@ export function Dashboard({
           </Tooltip>
         </div>
 
-        <nav className="flex flex-col gap-0.5 [&>button]:flex [&>button]:items-center [&>button]:gap-[9px] [&>button]:rounded-[9px] [&>button]:px-2.5 [&>button]:py-2 [&>button]:text-left [&>button]:text-[13.5px] [&>button]:font-medium [&>button]:text-side-fg [&>button]:transition-colors [&>button:hover]:bg-side-hover [&>button:hover]:text-side-fg-strong [&>button[data-active=true]]:bg-side-active [&>button[data-active=true]]:font-semibold [&>button[data-active=true]]:text-side-active-fg [&_svg]:text-side-icon [&>button[data-active=true]_svg]:text-side-active-icon">
-          <button data-active={view.kind === 'all'} onClick={() => setView({ kind: 'all' })}>
-            <Icon name="grid" /> All scenes
+        <nav aria-label="Library" className="flex flex-col gap-0.5">
+          <button className={SIDEBAR_ITEM} aria-current={view.kind === 'all' ? 'page' : undefined} data-active={view.kind === 'all'} onClick={() => setView({ kind: 'all' })}>
+            <Icon name="grid" /> <span className="truncate">All scenes</span>
             {data.scenes.length > 0 && (
-              <span className="ml-auto rounded-full bg-side-chip px-[7px] py-px text-[10.5px] leading-[1.5] font-medium whitespace-nowrap text-side-chip-foreground">{data.scenes.length} {data.scenes.length === 1 ? 'scene' : 'scenes'}</span>
+              <span className={SIDEBAR_CHIP}>{data.scenes.length} {data.scenes.length === 1 ? 'scene' : 'scenes'}</span>
             )}
           </button>
-          <button data-active={view.kind === 'favorites'} onClick={() => setView({ kind: 'favorites' })}>
-            <Icon name="star" /> Favorites
+          <button className={SIDEBAR_ITEM} aria-current={view.kind === 'favorites' ? 'page' : undefined} data-active={view.kind === 'favorites'} onClick={() => setView({ kind: 'favorites' })}>
+            <Icon name="star" /> <span className="truncate">Favorites</span>
             {data.scenes.filter((s) => s.favorite).length > 0 && (
-              <span className="ml-auto rounded-full bg-side-chip px-[7px] py-px text-[10.5px] leading-[1.5] font-medium whitespace-nowrap text-side-chip-foreground">
+              <span className={SIDEBAR_CHIP}>
                 {data.scenes.filter((s) => s.favorite).length} favorite{data.scenes.filter((s) => s.favorite).length === 1 ? '' : 's'}
               </span>
             )}
           </button>
-          <button data-active={view.kind === 'shapes'} onClick={() => setView({ kind: 'shapes' })}>
-            <Icon name="library" /> Shapes
+          <button className={SIDEBAR_ITEM} aria-current={view.kind === 'shapes' ? 'page' : undefined} data-active={view.kind === 'shapes'} onClick={() => setView({ kind: 'shapes' })}>
+            <Icon name="library" /> <span className="truncate">Shapes</span>
             {data.libraries.length > 0 && (
-              <span className="ml-auto rounded-full bg-side-chip px-[7px] py-px text-[10.5px] leading-[1.5] font-medium whitespace-nowrap text-side-chip-foreground">
+              <span className={SIDEBAR_CHIP}>
                 {data.libraries.length} pack{data.libraries.length === 1 ? '' : 's'}
               </span>
             )}
@@ -425,19 +436,19 @@ export function Dashboard({
         </nav>
 
         <div className="flex flex-col" data-tour="collections">
-          <div className="flex items-center justify-between px-[9px] pt-0 pb-1.5 text-[10.5px] font-semibold tracking-[0.08em] text-side-icon uppercase">
+          <div className="flex h-8 items-center justify-between pr-1.5 pl-2.5 text-[10.5px] font-semibold tracking-[0.08em] text-side-icon uppercase">
             <span>Collections</span>
             {isAdmin && (
               <Tooltip label="New collection" side="right">
-                <IconButton variant="default" size="md" title="New collection" onClick={() => setCreatingCollection((v) => !v)}>
-                  <Icon name="plus" size={16} />
+                <IconButton variant="ghost" size="sm" className="rounded-md" title="New collection" aria-label="New collection" aria-expanded={creatingCollection} onClick={() => setCreatingCollection((v) => !v)}>
+                  <Icon name="plus" size={15} />
                 </IconButton>
               </Tooltip>
             )}
           </div>
           {creatingCollection && (
-            <form className="flex gap-1.5 px-1 pt-1 pb-2 [&_input]:flex-1 [&_button]:rounded-md [&_button]:bg-accent [&_button]:px-2.5 [&_button]:text-xs [&_button]:text-white" onSubmit={(e) => void createCollection(e)}>
-              <Input autoFocus value={collectionName} onChange={(e) => setCollectionName(e.target.value)} placeholder="Collection name" maxLength={60} />
+            <form className="flex items-center gap-1.5 pt-1 pr-0.5 pb-2 pl-0.5 [&_input]:h-8 [&_input]:min-w-0 [&_input]:flex-1 [&_input]:text-[12.5px] [&_button]:h-8 [&_button]:shrink-0 [&_button]:rounded-md [&_button]:bg-accent [&_button]:px-3 [&_button]:text-xs [&_button]:font-medium [&_button]:text-white [&_button]:disabled:opacity-50" onSubmit={(e) => void createCollection(e)}>
+              <Input autoFocus value={collectionName} onChange={(e) => setCollectionName(e.target.value)} placeholder="Collection name" aria-label="Collection name" maxLength={60} />
               <button disabled={busy || !collectionName.trim()}>Add</button>
             </form>
           )}
@@ -448,11 +459,13 @@ export function Dashboard({
             </label>
           )}
           <div className="flex max-h-80 w-full flex-col gap-px overflow-y-auto">
-            {data.collections.length === 0 && <p className="text-muted text-[11.5px]">No collections yet.</p>}
+            {data.collections.length === 0 && !creatingCollection && (
+              <p className="px-2.5 py-1.5 text-[11.5px] leading-snug text-side-icon">No collections yet.</p>
+            )}
             {data.collections
               .filter((c) => c.name.toLowerCase().includes(collectionQuery.trim().toLowerCase()))
               .map((collection) => (
-              <div key={collection.id} className={`flex w-full items-center rounded-[9px] pr-1 hover:bg-side-hover${view.kind === 'collection' && view.id === collection.id ? ' bg-side-active [&_.collection-name]:text-side-active-fg [&_.collection-name]:font-semibold' : ''}`}>
+              <div key={collection.id} className="group flex w-full items-center gap-0.5">
                 {renamingCollection?.id === collection.id ? (
                   <form className="absolute inset-x-0 bottom-0 flex gap-1.5 border-t border-line bg-paper p-2.5 [&_input]:flex-1 [&_input]:min-w-0 [&_input]:rounded-md [&_input]:border [&_input]:border-line [&_input]:px-[9px] [&_input]:py-[7px] [&_input]:text-[13px] [&_button]:rounded-md [&_button]:bg-accent [&_button]:px-3 [&_button]:text-xs [&_button]:text-white flex" onSubmit={(e) => { e.preventDefault(); void renameCollection(collection.id, renamingCollection.name) }}>
                     <Input autoFocus value={renamingCollection.name} onChange={(e) => setRenamingCollection({ id: collection.id, name: e.target.value })} maxLength={60} />
@@ -461,10 +474,10 @@ export function Dashboard({
                   </form>
                 ) : (
                   <>
-                    <button className="flex min-w-0 flex-1 items-center gap-2 px-[9px] py-2 text-left text-[13px] font-medium text-side-fg hover:text-side-fg-strong [&_svg]:shrink-0 [&_svg]:text-side-icon" onClick={() => setView({ kind: 'collection', id: collection.id })}>
-                      <Icon name="folder" size={15} /> {collection.name}
+                    <button className={`${SIDEBAR_ITEM} pr-1`} data-active={view.kind === 'collection' && view.id === collection.id} aria-current={view.kind === 'collection' && view.id === collection.id ? 'page' : undefined} onClick={() => setView({ kind: 'collection', id: collection.id })}>
+                      <Icon name="folder" size={15} /> <span className="truncate">{collection.name}</span>
                       {collection.sceneCount > 0 && (
-                        <span className="ml-auto rounded-full bg-side-chip px-[7px] py-px text-[10.5px] leading-[1.5] font-medium whitespace-nowrap text-side-chip-foreground">
+                        <span className={SIDEBAR_CHIP}>
                           {collection.sceneCount} scene{collection.sceneCount === 1 ? '' : 's'}
                         </span>
                       )}
@@ -502,14 +515,16 @@ export function Dashboard({
                 )}
               </div>
             ))}
-            <div className={`flex w-full items-center rounded-[9px] pr-1 hover:bg-side-hover${view.kind === 'others' ? ' bg-side-active' : ''}`}>
+            <div className="flex w-full items-center">
               <button
-                className={`flex min-w-0 flex-1 items-center gap-2 px-[9px] py-2 text-left text-[13px] font-medium text-side-fg hover:text-side-fg-strong [&_svg]:shrink-0 [&_svg]:text-side-icon${view.kind === 'others' ? ' bg-side-active' : ''}`}
+                className={SIDEBAR_ITEM}
+                data-active={view.kind === 'others'}
+                aria-current={view.kind === 'others' ? 'page' : undefined}
                 onClick={() => setView({ kind: 'others' })}
               >
-                <Icon name="folder" size={15} /> Others
+                <Icon name="folder" size={15} /> <span className="truncate">Others</span>
                 {data.scenes.filter((s) => s.collectionId === null).length > 0 && (
-                  <span className="ml-auto rounded-full bg-side-chip px-[7px] py-px text-[10.5px] leading-[1.5] font-medium whitespace-nowrap text-side-chip-foreground">
+                  <span className={SIDEBAR_CHIP}>
                     {data.scenes.filter((s) => s.collectionId === null).length} scene
                     {data.scenes.filter((s) => s.collectionId === null).length === 1 ? '' : 's'}
                   </span>
@@ -519,13 +534,20 @@ export function Dashboard({
           </div>
         </div>
 
-        <div className="mt-auto flex flex-col gap-0.5 border-t border-side-line pt-2.5 [&>button]:flex [&>button]:items-center [&>button]:gap-[9px] [&>button]:rounded-[9px] [&>button]:px-2.5 [&>button]:py-2 [&>button]:text-left [&>button]:text-[13.5px] [&>button]:font-medium [&>button]:text-side-fg [&>button]:transition-colors [&>button:hover]:bg-side-hover [&>button:hover]:text-side-fg-strong [&>button[data-active=true]]:bg-side-active [&>button[data-active=true]]:font-semibold [&>button[data-active=true]]:text-side-active-fg [&_svg]:text-side-icon [&>button[data-active=true]_svg]:text-side-active-icon">
-          <button onClick={() => void createBackup()} disabled={busy}>
-            <Icon name="download" /> Create backup
+        <div className="mt-auto flex flex-col gap-0.5 border-t border-side-line pt-2.5">
+          <button className={SIDEBAR_ITEM} onClick={() => void createBackup()} disabled={busy}>
+            <Icon name="download" /> <span className="truncate">Create backup</span>
           </button>
           <div className="relative">
-            <button className="" onClick={() => setRestoreOpen((v) => !v)} disabled={busy}>
-              <Icon name="upload" /> Restore backup <Icon name="chevDown" size={14} />
+            <button
+              className={`${SIDEBAR_ITEM} justify-between`}
+              onClick={() => setRestoreOpen((v) => !v)}
+              disabled={busy}
+              aria-expanded={restoreOpen}
+              aria-haspopup="menu"
+            >
+              <Icon name="upload" /> <span className="truncate">Restore backup</span>
+              <Icon name="chevDown" size={14} className="ml-auto text-side-icon" />
             </button>
             {restoreOpen && (
               <div className="min-w-[190px] rounded-[10px] border border-line bg-paper p-[5px] shadow-[0_14px_34px_-12px_rgba(20,20,30,0.28)] absolute bottom-[calc(100%+6px)] left-0 z-40 min-w-[200px]" onClick={(e) => e.stopPropagation()}>
@@ -538,29 +560,29 @@ export function Dashboard({
               </div>
             )}
           </div>
-          <button data-active={view.kind === 'team'} onClick={() => void openTeam()}>
-            <Icon name="team" /> Team
+          <button className={SIDEBAR_ITEM} data-active={view.kind === 'team'} aria-current={view.kind === 'team' ? 'page' : undefined} onClick={() => void openTeam()}>
+            <Icon name="team" /> <span className="truncate">Team</span>
           </button>
-          <button data-active={view.kind === 'api'} onClick={() => void loadApiKeys()}>
-            <Icon name="code" /> Developer
+          <button className={SIDEBAR_ITEM} data-active={view.kind === 'api'} aria-current={view.kind === 'api' ? 'page' : undefined} onClick={() => void loadApiKeys()}>
+            <Icon name="code" /> <span className="truncate">Developer</span>
           </button>
-          <button data-active={view.kind === 'settings'} onClick={openSettings}>
-            <Icon name="settings" /> Settings
+          <button className={SIDEBAR_ITEM} data-active={view.kind === 'settings'} aria-current={view.kind === 'settings' ? 'page' : undefined} onClick={openSettings}>
+            <Icon name="settings" /> <span className="truncate">Settings</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-[9px] border-t border-side-line px-1.5 pt-2.5 pb-1 [&_strong]:text-side-fg-strong [&_.text-muted]:text-side-icon">
-          <Avatar className="size-7 border-2 border-paper"><AvatarFallback className="bg-accent text-white">{session.user?.name?.slice(0, 1).toUpperCase() || 'Y'}</AvatarFallback></Avatar>
-          <div>
-            <strong>{session.user?.name || 'Local preview'}</strong>
-            <span className="text-muted text-[11.5px]">{session.user?.email || 'Stored on this device'}</span>
+        <div className="flex items-center gap-2 border-t border-side-line px-1.5 pt-2.5 pb-1">
+          <Avatar className="size-7 shrink-0 border-2 border-paper"><AvatarFallback className="bg-accent text-[11px] text-white">{session.user?.name?.slice(0, 1).toUpperCase() || 'Y'}</AvatarFallback></Avatar>
+          <div className="flex min-w-0 flex-1 flex-col leading-tight">
+            <strong className="truncate text-[13px] font-semibold text-side-fg-strong">{session.user?.name || 'Local preview'}</strong>
+            <span className="truncate text-[11.5px] text-side-icon">{session.user?.email || 'Stored on this device'}</span>
           </div>
           {session.mode === 'freebuff' ? (
-            <form method="post" action="/auth/freebuff/signout">
-              <button className="inline-flex h-6 shrink-0 items-center justify-center gap-1.5 rounded-md px-[7px] text-xs whitespace-nowrap text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" title="Sign out">Sign out</button>
+            <form method="post" action="/auth/freebuff/signout" className="shrink-0">
+              <button className="inline-flex h-6 shrink-0 items-center justify-center rounded-md px-[7px] text-xs whitespace-nowrap text-side-fg transition-colors hover:bg-side-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" title="Sign out">Sign out</button>
             </form>
           ) : (
-            <span className="inline-flex items-center gap-[5px] rounded-full bg-surface px-[9px] py-1 text-[11.5px] whitespace-nowrap text-muted">Local</span>
+            <span className="shrink-0 rounded-full bg-side-chip px-2 py-0.5 text-[11px] whitespace-nowrap text-side-chip-foreground">Local</span>
           )}
         </div>
       </aside>
