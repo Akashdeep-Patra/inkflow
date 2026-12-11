@@ -44,6 +44,9 @@ export default defineConfig(({ command }) => ({
         },
       },
     }),
-    react(),
+    // React Compiler: it memoizes components and hooks for us, so no one has
+    // to hand-write useMemo/useCallback/memo for performance. It runs on the
+    // client and the server build through the same transform.
+    react({ compiler: true }),
   ],
 }))
