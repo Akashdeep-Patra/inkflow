@@ -26,6 +26,7 @@ import {
   elementBounds,
   elementsInBounds,
   handleAt,
+  hitElement,
   nearestShape,
   normalizeBox,
   resizeArrowPoint,
@@ -1103,6 +1104,16 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           return
         }
         if (!event.shiftKey) setSelected([])
+        // A locked shape cannot be dragged. A click on it must still select
+        // it, though, or its Unlock button can never be reached again.
+        const locked = [...elementsRef.current]
+          .reverse()
+          .find((el) => el.locked && hitElement(el, world, v.zoom))
+        if (locked) {
+          setSelected([locked.id])
+          gestureRef.current = null
+          return
+        }
         gestureRef.current = { kind: 'select', start: world, current: world }
         return
       }
