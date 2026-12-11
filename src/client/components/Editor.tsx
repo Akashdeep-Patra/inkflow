@@ -42,6 +42,7 @@ import {
   Check,
   ChevronDown,
   Lock,
+  LockOpen,
   Map as MapIcon,
   Menu as MenuIcon,
   Minus,
@@ -125,6 +126,7 @@ type EditorActionId =
   | 'deleteSelection'
   | 'selectAll'
   | 'lockSelection'
+  | 'lockScene'
   | 'bringToFront'
   | 'sendToBack'
   | 'moveForward'
@@ -362,6 +364,9 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const [status, setStatus] = useState<'saved' | 'saving' | 'error' | 'loading'>('loading')
   const [error, setError] = useState('')
   const [readOnly, setReadOnly] = useState(false)
+  // One switch freezes the whole scene: no draw, move, resize, style, delete
+  // or undo until it is turned off again.
+  const [sceneLocked, setSceneLocked] = useState(false)
   const [version, setVersion] = useState(1)
   const [menuOpen, setMenuOpen] = useState(false)
   const [panel, setPanel] = useState<'none' | 'library' | 'comments' | 'share' | 'export' | 'help'>('none')
@@ -477,6 +482,27 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const flash = useCallback((message: string) => {
     useSnackbarStore.getState().push(kindForMessage(message), message)
   }, [])
+
+  // Say once in a while that the scene is locked. A drag can try many
+  // changes in a row, and a toast per change would bury the canvas.
+  const lockNoticeAt = useRef(0)
+  const lockNotice = useCallback(() => {
+    const now = Date.now()
+    if (now - lockNoticeAt.current < 2500) return
+    lockNoticeAt.current = now
+    useSnackbarStore.getState().info('Scene is locked. Unlock it in the toolbar to make changes.')
+  }, [])
+
+  const setSceneLock = useCallback((next: boolean) => {
+    setSceneLocked(next)
+    useSnackbarStore
+      .getState()
+      .info(next ? 'Scene locked. Shapes cannot be changed.' : 'Scene unlocked.')
+  }, [])
+
+  const toggleSceneLock = useCallback(() => {
+    setSceneLock(!sceneLocked)
+  }, [sceneLocked, setSceneLock])
   const flashError = useCallback((message: string) => {
     useSnackbarStore.getState().error(message)
   }, [])
@@ -623,6 +649,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
   // ---- element helpers ----------------------------------------------------
   const pushHistory = useCallback(() => {
+    if (sceneLocked) return
     const snapshot = elementsRef.current.map((el) => ({
       ...el,
       points: el.points ? el.points.map((pt) => ({ ...pt })) : el.points,
@@ -633,15 +660,19 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     }
     historyRef.current = nextHistory
     setHistory(nextHistory)
-  }, [])
+  }, [sceneLocked])
 
   const commit = useCallback(
     (next: SceneElement[], record = true) => {
+      if (sceneLocked) {
+        lockNotice()
+        return
+      }
       if (record) pushHistory()
       elementsRef.current = next
       setElements(next)
     },
-    [pushHistory],
+    [lockNotice, pushHistory, sceneLocked],
   )
 
   const patchSelected = useCallback(
@@ -769,6 +800,10 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   }, [commit, flash])
 
   const undo = useCallback(() => {
+    if (sceneLocked) {
+      lockNotice()
+      return
+    }
     const h = historyRef.current
     const previous = h.past[h.past.length - 1]
     if (!previous) return
@@ -780,9 +815,13 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     setHistory(nextHistory)
     elementsRef.current = previous
     setElements(previous)
-  }, [])
+  }, [lockNotice, sceneLocked])
 
   const redo = useCallback(() => {
+    if (sceneLocked) {
+      lockNotice()
+      return
+    }
     const h = historyRef.current
     const next = h.future[0]
     if (!next) return
@@ -794,7 +833,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     setHistory(nextHistory)
     elementsRef.current = next
     setElements(next)
-  }, [])
+  }, [lockNotice, sceneLocked])
 
   // ---- coordinate helpers -------------------------------------------------
   const toWorld = useCallback((clientX: number, clientY: number) => {
@@ -981,6 +1020,15 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         }
         return
       }
+      // A locked scene can still be panned, selected and zoomed. Nothing on
+      // it can change until the lock is off.
+      if (sceneLocked) {
+        const picked = elementAt(elementsRef.current, world, v.zoom)
+        setSelected(picked ? [picked.id] : [])
+        gestureRef.current = null
+        if (tool !== 'select') lockNotice()
+        return
+      }
       // Clicking the canvas ends a text edit. Stop the browser from moving
       // focus too: that blur would close the box before the click lands.
       // The click itself then acts as a Selection click, so it can still
@@ -1165,7 +1213,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       }
       createElementAt(tool, world)
     },
-    [beginTextEdit, commit, createElementAt, editing, finishText, flash, presenting, pushHistory, readOnly, toWorld, tool],
+    [beginTextEdit, commit, createElementAt, editing, finishText, flash, lockNotice, presenting, pushHistory, readOnly, sceneLocked, toWorld, tool],
   )
 
   const onPointerMove = useCallback(
@@ -1500,6 +1548,11 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       // this guard a single letter would change the tool behind the overlay.
       if (overlayOpen()) return
       const mod = event.metaKey || event.ctrlKey
+      if (mod && event.shiftKey && event.key.toLowerCase() === 'l') {
+        event.preventDefault()
+        toggleSceneLock()
+        return
+      }
       if (mod && event.key.toLowerCase() === 'z') {
         event.preventDefault()
         if (event.shiftKey) redo()
@@ -1626,7 +1679,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [activateTool, commit, copySelected, deleteSelected, duplicateSelected, fitToContent, flash, flashSuccess, panel, pasteClipboard, patchSelected, presenting, redo, undo, zoomTo])
+  }, [activateTool, commit, copySelected, deleteSelected, duplicateSelected, fitToContent, flash, flashSuccess, panel, pasteClipboard, patchSelected, presenting, redo, toggleSceneLock, undo, zoomTo])
 
   // ---- context menu -------------------------------------------------------
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
@@ -1861,6 +1914,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     deleteSelection: { id: 'deleteSelection', label: 'Delete selection', hint: 'Remove the selected shapes', keywords: 'delete remove erase', shortcut: 'Del', icon: 'trash', group: 'Edit', action: () => deleteSelected() },
     selectAll: { id: 'selectAll', label: 'Select all', hint: 'Select every shape', keywords: 'select all shapes', shortcut: '⌘A', icon: 'select', group: 'Edit', action: () => setSelected(elementsRef.current.filter((el) => !el.locked).map((el) => el.id)) },
     lockSelection: { id: 'lockSelection', label: 'Lock or unlock selection', hint: 'Stop shapes from moving', keywords: 'lock unlock freeze', icon: 'lock', group: 'Edit', action: () => toggleLock() },
+    lockScene: { id: 'lockScene', label: sceneLocked ? 'Unlock scene' : 'Lock scene', hint: 'Freeze every shape on the canvas', keywords: 'lock scene freeze all shapes protect', shortcut: '⌘⇧L', icon: 'lock', group: 'Edit', action: () => toggleSceneLock() },
     bringToFront: { id: 'bringToFront', label: 'Bring to front', hint: 'Move shapes above others', keywords: 'layer front above order', icon: 'menu', group: 'Edit', action: () => { const ids = new Set(selectedRef.current); if (ids.size) commit([...elementsRef.current.filter((el) => !ids.has(el.id)), ...elementsRef.current.filter((el) => ids.has(el.id))]) } },
     sendToBack: { id: 'sendToBack', label: 'Send to back', hint: 'Move shapes below others', keywords: 'layer back below order', icon: 'menu', group: 'Edit', action: () => { const ids = new Set(selectedRef.current); if (ids.size) commit([...elementsRef.current.filter((el) => ids.has(el.id)), ...elementsRef.current.filter((el) => !ids.has(el.id))]) } },
     moveForward: { id: 'moveForward', label: 'Move forward', hint: 'One layer up', keywords: 'layer forward up order', icon: 'menu', group: 'Edit', action: () => shiftLayer(1) },
@@ -2142,6 +2196,16 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               <Redo2 size={18} />
             </button>
           </Tooltip>
+          <Tooltip label={sceneLocked ? 'Unlock scene (Ctrl+Shift+L)' : 'Lock scene (Ctrl+Shift+L)'} side="bottom">
+            <Toggle
+              pressed={sceneLocked}
+              onPressedChange={() => toggleSceneLock()}
+              aria-label={sceneLocked ? 'Unlock scene' : 'Lock scene'}
+              className={`size-8 min-w-8 rounded-md px-0 text-foreground${sceneLocked ? ' bg-accent-soft text-accent-strong' : ''}`}
+            >
+              {sceneLocked ? <Lock size={18} strokeWidth={1.8} /> : <LockOpen size={18} strokeWidth={1.8} />}
+            </Toggle>
+          </Tooltip>
           {!readOnly && (
             <>
               <Tooltip label="Save selection to shapes library" side="bottom">
@@ -2249,7 +2313,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       <div className="relative min-h-0 flex-1 overflow-hidden">
 
         <div
-          className={`absolute inset-0 overflow-hidden bg-paper touch-none ${tool === 'select' ? 'cursor-default' : tool === 'hand' ? 'cursor-grab active:cursor-grabbing' : tool === 'text' ? 'cursor-text' : tool === 'eraser' ? 'cursor-cell' : 'cursor-crosshair'}`}
+          className={`absolute inset-0 overflow-hidden bg-paper touch-none ${sceneLocked ? 'cursor-default' : tool === 'select' ? 'cursor-default' : tool === 'hand' ? 'cursor-grab active:cursor-grabbing' : tool === 'text' ? 'cursor-text' : tool === 'eraser' ? 'cursor-cell' : 'cursor-crosshair'}`}
           role="application"
           aria-label="Drawing canvas. Use keyboard shortcuts for tools and editing."
           ref={wrapperRef}
@@ -2264,7 +2328,10 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             setContextMenu({ x: e.clientX - (rect?.left ?? 0), y: e.clientY - (rect?.top ?? 0) })
           }}
           onDoubleClick={(e) => {
-            if (readOnly) return
+            if (readOnly || sceneLocked) {
+              if (sceneLocked) lockNotice()
+              return
+            }
             if ((e.target as HTMLElement | null)?.tagName === 'TEXTAREA') return
             const world = toWorld(e.clientX, e.clientY)
             const target = elementAt(elementsRef.current, world, view.zoom)
@@ -2324,7 +2391,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                 return (
                   <>
                     <rect x={topLeft.x} y={topLeft.y} width={w} height={h} className="fill-none stroke-accent" />
-                    {selected.length === 1 && selectedElements[0]?.type !== 'arrow' && selectedElements[0]?.type !== 'line' &&
+                    {!sceneLocked && selected.length === 1 && selectedElements[0]?.type !== 'arrow' && selectedElements[0]?.type !== 'line' &&
                       (['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as Handle[]).map((handle) => {
                         const hx =
                           handle.includes('w') ? topLeft.x : handle.includes('e') ? topLeft.x + w : topLeft.x + w / 2
@@ -2332,7 +2399,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                           handle.includes('n') ? topLeft.y : handle.includes('s') ? topLeft.y + h : topLeft.y + h / 2
                         return <rect key={handle} x={hx - 4} y={hy - 4} width={8} height={8} strokeWidth={1.5} className="fill-white stroke-accent" />
                       })}
-                    {selected.length === 1 && (selectedElements[0]?.type === 'arrow' || selectedElements[0]?.type === 'line') && selectedElements[0]?.points && (
+                    {!sceneLocked && selected.length === 1 && (selectedElements[0]?.type === 'arrow' || selectedElements[0]?.type === 'line') && selectedElements[0]?.points && (
                       <>
                         {selectedElements[0].points.map((point, index) => {
                           if (index !== 0 && index !== selectedElements[0]!.points!.length - 1) return null
@@ -2553,9 +2620,22 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             <div className="flex items-center gap-1.5 border-b border-line px-2.5 py-2 text-xs text-muted">
               <span className="truncate">{selected.length ? `${selected.length} selected` : 'Canvas'}</span>
             </div>
+            {sceneLocked && (
+              <div className="flex items-center gap-1.5 border-b border-line bg-accent-soft px-2.5 py-2 text-[11.5px] text-accent-strong">
+                <Lock size={13} />
+                <span className="flex-1 truncate">Scene locked</span>
+                <button
+                  type="button"
+                  className="rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors hover:bg-paper/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  onClick={() => setSceneLock(false)}
+                >
+                  Unlock
+                </button>
+              </div>
+            )}
             {selected.length ? (
               <>
-              <div className="min-h-0 flex-[1_1_auto] overflow-y-auto px-2.5 py-2">
+              <div className={`min-h-0 flex-[1_1_auto] overflow-y-auto px-2.5 py-2${sceneLocked ? ' pointer-events-none opacity-50' : ''}`}>
                 <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
                   <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Stroke</span>
                   <div className="flex flex-wrap gap-[5px]">
@@ -2779,7 +2859,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   </div>
                 </div>
               </div>
-              <div className="flex shrink-0 flex-wrap gap-1.5 border-t border-line px-2.5 py-2">
+              <div className={`flex shrink-0 flex-wrap gap-1.5 border-t border-line px-2.5 py-2${sceneLocked ? ' pointer-events-none opacity-50' : ''}`}>
                   <button className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md border border-line bg-paper px-2.5 text-xs whitespace-nowrap text-foreground shadow-sm transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={duplicateSelected}><Icon name="copy" /> Duplicate</button>
                   <button className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md border border-line bg-paper px-2.5 text-xs whitespace-nowrap text-foreground shadow-sm transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50" onClick={() => patchSelected({ locked: !selectedElements[0]?.locked })}>
                     <Icon name="lock" /> {selectedElements[0]?.locked ? 'Unlock' : 'Lock'}
@@ -2788,7 +2868,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                 </div>
               </>
             ) : (
-              <div className="min-h-0 flex-[1_1_auto] overflow-y-auto px-2.5 py-2">
+              <div className={`min-h-0 flex-[1_1_auto] overflow-y-auto px-2.5 py-2${sceneLocked ? ' pointer-events-none opacity-50' : ''}`}>
                 <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
                   <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Canvas background</span>
                   <div className="flex flex-wrap gap-[5px]">
@@ -2928,7 +3008,9 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
             )}
           </div>
           <div className="mx-auto rounded-full border border-line bg-paper px-3.5 py-[5px] whitespace-nowrap shadow-[0_8px_20px_-16px_rgba(20,20,40,0.3)] text-muted text-xs">
-            {readOnly
+            {sceneLocked
+              ? 'Scene locked · Shapes cannot change · Unlock in the toolbar'
+              : readOnly
               ? 'View only · Scroll to pan · Ctrl+scroll to zoom'
               : selected.length
                 ? 'Drag to move · Double-click to edit text · Delete to remove'
@@ -2978,6 +3060,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                 ['Cmd/Ctrl + Z', 'Undo'], ['Cmd/Ctrl + Shift + Z', 'Redo'], ['Cmd/Ctrl + D', 'Duplicate'],
                 ['Cmd/Ctrl + C / X / V', 'Copy, cut, paste'], ['Cmd/Ctrl + A', 'Select all'], ['Delete', 'Delete selection'],
                 ['Cmd/Ctrl + + / - / 0', 'Zoom in, out, fit'], ['?', 'Keyboard shortcuts'], ['Space + drag', 'Pan'],
+                ['Cmd/Ctrl + Shift + L', 'Lock or unlock the scene'],
                 ['Ctrl + scroll', 'Zoom'], ['Shift + drag', 'Straight line / keep aspect'], ['Arrow keys', 'Nudge selection'],
               ].map(([key, action]) => (
                 <div key={key} className="flex items-center gap-2 text-xs [&_kbd]:min-w-11 [&_kbd]:rounded-[5px] [&_kbd]:border [&_kbd]:border-line [&_kbd]:bg-surface [&_kbd]:px-1.5 [&_kbd]:py-px [&_kbd]:text-center [&_kbd]:text-[10.5px]"><kbd>{key}</kbd><span>{action}</span></div>
