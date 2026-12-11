@@ -888,19 +888,28 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
   const finishText = useCallback((valueOverride?: string) => {
     // The blur event passes its own event object. Ignore it: only a real
-    // text value (or the stored draft) may finish an edit.
-    const value = typeof valueOverride === 'string' ? valueOverride : editing?.value
-    if (!editing || value === undefined) return
-    const el = elementsRef.current.find((item) => item.id === editing.id)
+    // text value (or the stored draft) may finish an edit. Read the ref and
+    // clear it at once, so a blur that lands in the same tick as a canvas
+    // click cannot finish the same edit twice.
+    const current = editingRef.current
+    if (!current) return
+    const value = typeof valueOverride === 'string' ? valueOverride : current.value
+    editingRef.current = null
+    const el = elementsRef.current.find((item) => item.id === current.id)
     if (el && value.trim()) {
       pushHistory()
-      autoSizeText(editing.id, value)
+      autoSizeText(current.id, value)
     } else if (el && !value.trim()) {
-      commit(elementsRef.current.filter((item) => item.id !== editing.id))
+      commit(elementsRef.current.filter((item) => item.id !== current.id))
       setSelected([])
     }
     setEditing(null)
-  }, [autoSizeText, commit, editing, pushHistory])
+    // The Text tool stays active while its box is open. Only now, when the
+    // edit ends, does the tool go back to Selection. A tool the user picked
+    // in the meantime (a toolbar click fires blur first, then its own
+    // click) is left alone.
+    setTool((prev) => (prev === 'text' ? 'select' : prev))
+  }, [autoSizeText, commit, pushHistory])
   const finishTextRef = useRef(finishText)
   finishTextRef.current = finishText
 
@@ -930,7 +939,16 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         }
         return
       }
-      if (editing) finishText()
+      // Clicking the canvas ends a text edit. Stop the browser from moving
+      // focus too: that blur would close the box before the click lands.
+      // The click itself then acts as a Selection click, so it can still
+      // pick or move a shape in the same press.
+      const wasEditing = !!editing
+      if (wasEditing) {
+        event.preventDefault()
+        finishText()
+      }
+      const activeTool: Tool = wasEditing && tool === 'text' ? 'select' : tool
       if (readOnly) {
         const element = elementAt(elementsRef.current, world, v.zoom)
         setSelected(element ? [element.id] : [])
@@ -992,7 +1010,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         if (!event.shiftKey) setSelected([])
         return
       }
-      if (tool === 'select') {
+      if (activeTool === 'select') {
         // resize handles of a single selection
         if (selectedRef.current.length === 1) {
           const el = elementsRef.current.find((item) => item.id === selectedRef.current[0])
@@ -1080,10 +1098,14 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         setEmbedDraft({ x: world.x, y: world.y, url: '' })
         return
       }
-      if (tool === 'text') {
+      if (activeTool === 'text') {
+        // Keep the Text tool while the box is open, like Excalidraw. The
+        // tool returns to Selection only when the edit ends (finishText).
+        // preventDefault stops this click from moving focus, which would
+        // blur the new box shut before any text is typed.
+        event.preventDefault()
         const el = createElementAt('text', world)
         beginTextEdit(el)
-        setTool('select')
         return
       }
       createElementAt(tool, world)
