@@ -69,6 +69,7 @@ import { useTheme } from '../lib/useTheme'
 import { useBooleanPreference, useStringPreference } from '../lib/hooks'
 import { kindForMessage, useSnackbarStore } from '../store/snackbar'
 import { Icon } from './Icon'
+import { LibraryPanel } from './LibraryPanel'
 import { ScenePreview } from './ScenePreview'
 import { IconButton } from './IconButton'
 import { CommandPalette, type Command } from './CommandPalette'
@@ -1488,6 +1489,13 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         spaceRef.current = true
         return
       }
+      // The floating library card is a panel, not a modal. Escape closes it
+      // before the overlay guard below stops every other canvas key.
+      if (panel === 'library' && event.key === 'Escape') {
+        event.preventDefault()
+        setPanel('none')
+        return
+      }
       // A dialog, menu or popover owns the keyboard while it is open. Without
       // this guard a single letter would change the tool behind the overlay.
       if (overlayOpen()) return
@@ -1618,7 +1626,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [activateTool, commit, copySelected, deleteSelected, duplicateSelected, fitToContent, flash, flashSuccess, pasteClipboard, patchSelected, presenting, redo, undo, zoomTo])
+  }, [activateTool, commit, copySelected, deleteSelected, duplicateSelected, fitToContent, flash, flashSuccess, panel, pasteClipboard, patchSelected, presenting, redo, undo, zoomTo])
 
   // ---- context menu -------------------------------------------------------
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
@@ -1766,7 +1774,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
   const deletePack = useCallback(
     async (item: LibraryItem) => {
-      if (!confirm(`Delete “${item.name}” from your shapes library?`)) return
+      // The library card asks for its own confirmation, so there is no
+      // blocking browser dialog here.
       try {
         await api.deleteLibrary(item.id)
         await refreshLibraries()
@@ -2144,18 +2153,6 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                   aria-label="Save to library"
                 >
                   <Icon name="library" size={18} />
-                </IconButton>
-              </Tooltip>
-              <Tooltip label="Open shapes library" side="bottom">
-                <IconButton
-                  variant={panel === 'library' ? 'default' : 'ghost'}
-                  size="md"
-                  onClick={() => setPanel(panel === 'library' ? 'none' : 'library')}
-                  title="Open shapes library"
-                  aria-label="Shapes library"
-                  aria-pressed={panel === 'library'}
-                >
-                  <Icon name="folder" size={18} />
                 </IconButton>
               </Tooltip>
             </>
@@ -2537,79 +2534,26 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           )}
         </div>
 
-        {!readOnly && panel !== 'comments' && showProperties && (
+        {!readOnly && (
+          <LibraryPanel
+            open={panel === 'library'}
+            onToggle={() => setPanel(panel === 'library' ? 'none' : 'library')}
+            onClose={() => setPanel('none')}
+            items={libraries}
+            selectedCount={selected.length}
+            onInsert={insertPack}
+            onDelete={(item) => void deletePack(item)}
+            onSave={openSaveDialog}
+            onTemplate={applyTemplate}
+          />
+        )}
+
+        {!readOnly && panel !== 'comments' && panel !== 'library' && showProperties && (
           <aside className="properties absolute top-16 right-4 z-[18] flex max-h-[calc(100%-140px)] w-56 flex-col overflow-hidden rounded-xl border border-line bg-paper shadow-[0_12px_30px_-18px_rgba(20,20,40,0.3)]" aria-label="Properties">
-            <div className="flex items-center gap-1.5 border-b border-line px-2.5 py-2 text-xs text-muted [&_button]:grid [&_button]:size-7 [&_button]:place-items-center [&_button]:rounded-md [&_button]:text-muted [&_button]:hover:bg-accent-soft [&_button]:hover:text-accent">
-              <IconButton
-                variant={panel === 'library' ? 'default' : 'ghost'}
-                size="sm"
-                onClick={() => setPanel(panel === 'library' ? 'none' : 'library')}
-                title="Library"
-                aria-label="Library"
-              >
-                <Icon name="library" size={14} />
-              </IconButton>
-              <span>{panel === 'library' ? 'Library' : selected.length ? `${selected.length} selected` : 'Canvas'}</span>
+            <div className="flex items-center gap-1.5 border-b border-line px-2.5 py-2 text-xs text-muted">
+              <span className="truncate">{selected.length ? `${selected.length} selected` : 'Canvas'}</span>
             </div>
-            {panel === 'library' ? (
-              <div className="min-h-0 flex-[1_1_auto] overflow-y-auto px-2.5 py-2 [&_h3]:mt-3 [&_h3]:mb-2 [&_h3]:text-[11px] [&_h3]:font-semibold [&_h3]:tracking-[0.06em] [&_h3]:text-muted [&_h3]:uppercase">
-                <h3>Shapes library</h3>
-                <p className="text-muted text-[11.5px] mb-2.5 leading-[1.45]">
-                  Save the shapes you select once, then add them to any scene. A saved group is called a shape pack.
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { name: 'Process', kind: 'flow' },
-                    { name: 'Welcome', kind: 'welcome' },
-                  ].map((item) => (
-                    <button key={item.name} className="flex flex-col items-center gap-1.5 rounded-[10px] border border-line bg-surface px-2 py-3.5 text-[11.5px] font-medium text-foreground transition-colors hover:border-accent hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:bg-elevated" onClick={() => applyTemplate(item.kind as 'flow' | 'welcome')}>
-                      <Icon name={item.kind === 'flow' ? 'flow' : 'sparkles'} />
-                      <span>{item.name}</span>
-                    </button>
-                  ))}
-                </div>
-                <h3>Saved shapes</h3>
-                {libraries.length === 0 && (
-                  <p className="text-muted text-xs">No saved shapes yet. Select shapes on the canvas, then press “Save selection”.</p>
-                )}
-                <div className="mb-3 flex flex-col gap-1.5">
-                  {libraries.map((item) => (
-                    <div key={item.id} className="flex w-full items-center gap-2 rounded-[10px] border border-line bg-paper p-1.5 text-left hover:border-accent focus-visible:border-accent">
-                      <button
-                        className="grid h-10 w-[54px] flex-[0_0_auto] place-items-center overflow-hidden rounded-md bg-canvas p-1"
-                        aria-label={`Insert ${item.name}`}
-                        title={`Insert ${item.name}`}
-                        onClick={() => insertPack(item)}
-                      >
-                        <ScenePreview
-                          elements={item.elements}
-                          className="grid size-full place-items-center [&_svg]:block [&_svg]:size-full"
-                        />
-                      </button>
-                      <button className="flex min-w-0 flex-[1_1_auto] flex-col items-start gap-px p-0 text-left" onClick={() => insertPack(item)} title={`Insert ${item.name}`}>
-                        <span className="max-w-full overflow-hidden text-xs font-semibold whitespace-nowrap text-ellipsis">{item.name}</span>
-                        <span className="text-[10.5px] text-muted">
-                          {item.elements.length} shape{item.elements.length === 1 ? '' : 's'}
-                        </span>
-                      </button>
-                      {!readOnly && (
-                        <button
-                          className="grid size-7 flex-[0_0_auto] place-items-center rounded-md text-muted transition-colors hover:bg-danger-soft hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                          title={`Delete ${item.name}`}
-                          aria-label={`Delete ${item.name}`}
-                          onClick={() => void deletePack(item)}
-                        >
-                          <Icon name="trash" size={14} />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-                <button className="inline-flex h-9 w-full shrink-0 items-center justify-center justify-start gap-[7px] rounded-md bg-accent px-3.5 text-[13px] font-medium whitespace-nowrap text-white shadow-sm transition-colors hover:bg-accent-strong disabled:pointer-events-none disabled:bg-hover disabled:text-muted disabled:shadow-none" onClick={openSaveDialog} disabled={!selected.length} title="Save the selected shapes as a shape pack">
-                  <Icon name="plus" /> Save selection{selected.length ? ` (${selected.length})` : ''}
-                </button>
-              </div>
-            ) : selected.length ? (
+            {selected.length ? (
               <>
               <div className="min-h-0 flex-[1_1_auto] overflow-y-auto px-2.5 py-2">
                 <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
