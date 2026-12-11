@@ -13,6 +13,12 @@ export default defineConfig(({ command }) => ({
   resolve: {
     tsconfigPaths: true,
   },
+  server: {
+    // Two dev servers on one machine leave a browser tab talking to a
+    // half-dead server whose hot-reload websocket fails. Fail with a clear
+    // "port in use" message instead of moving to an unknown port.
+    strictPort: true,
+  },
   build: {
     // The Sites uploader takes one module file, so the worker bundle must
     // be a single self-contained file (no ./assets/* chunk imports,
