@@ -1,4 +1,3 @@
-import { createContext, useContext } from 'react'
 import type { StorageProvider } from './types'
 import { IndexedDbStorage } from './indexedDb'
 
@@ -10,11 +9,4 @@ export async function createStorage(): Promise<StorageProvider> {
   const idb = new IndexedDbStorage()
   await idb.init()
   return idb
-}
-
-export const StorageContext = createContext<StorageProvider | null>(null)
-export function useStorage(): StorageProvider {
-  const s = useContext(StorageContext)
-  if (!s) throw new Error('StorageProvider not available')
-  return s
 }
