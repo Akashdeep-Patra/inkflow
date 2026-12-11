@@ -157,10 +157,10 @@ type EditorActionDef = {
 }
 type Gesture =
   | { kind: 'pan'; startX: number; startY: number; scrollX: number; scrollY: number }
-  | { kind: 'move'; start: { x: number; y: number }; base: SceneElement[]; ids: string[]; moved: boolean }
+  | { kind: 'move'; start: { x: number; y: number }; base: SceneElement[]; ids: string[]; moved: boolean; erased?: boolean }
   | { kind: 'draw'; start: { x: number; y: number }; id: string }
   | { kind: 'resize'; handle: Handle; start: { x: number; y: number }; base: SceneElement[]; id: string; arrowEnd?: 'start' | 'end' }
-  | { kind: 'select'; start: { x: number; y: number }; current: { x: number; y: number } }
+  | { kind: 'select'; start: { x: number; y: number }; current: { x: number; y: number }; erased?: boolean }
   | { kind: 'laser'; points: Array<{ x: number; y: number }> }
   | { kind: 'lasso'; points: Array<{ x: number; y: number }> }
 
@@ -422,7 +422,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const laserFadeTimer = useRef<number | null>(null)
   const [lassoPoints, setLassoPoints] = useState<Array<{ x: number; y: number }>>([])
   const [collaborators, setCollaborators] = useState<Array<{ sub: string; name: string; x: number; y: number }>>([])
-  const [history, setHistory] = useState<{ past: SceneElement[][]; future: SceneElement[][] }>({
+  type HistoryState = { past: SceneElement[][]; future: SceneElement[][] }
+  const [history, setHistory] = useState<HistoryState>({
     past: [],
     future: [],
   })
@@ -435,6 +436,11 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const elementsRef = useRef<SceneElement[]>([])
   const selectedRef = useRef<string[]>([])
   const viewRef = useRef(view)
+  // Undo/redo stacks in a ref: one stable object both read and write. The old
+  // code mutated state inside a state updater, which React may run twice —
+  // one undo press could pop two entries and strand pixels on screen.
+  const historyRef = useRef<HistoryState>({ past: [], future: [] })
+  const gridRef = useRef<number | null>(null)
   const styleRef = useRef(style)
   const gestureRef = useRef<Gesture | null>(null)
   const wrapperRef = useRef<HTMLDivElement>(null)
@@ -453,6 +459,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   elementsRef.current = elements
   selectedRef.current = selected
   viewRef.current = view
+  gridRef.current = grid
   styleRef.current = style
   titleRef.current = title
 
@@ -614,11 +621,16 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
   // ---- element helpers ----------------------------------------------------
   const pushHistory = useCallback(() => {
-    const snapshot = elementsRef.current.map((el) => ({ ...el }))
-    setHistory((h) => ({
-      past: [...h.past.slice(-59), snapshot],
-      future: [],
+    const snapshot = elementsRef.current.map((el) => ({
+      ...el,
+      points: el.points ? el.points.map((pt) => ({ ...pt })) : el.points,
     }))
+    const nextHistory: HistoryState = {
+      past: [...historyRef.current.past.slice(-59), snapshot],
+      future: [],
+    }
+    historyRef.current = nextHistory
+    setHistory(nextHistory)
   }, [])
 
   const commit = useCallback(
@@ -636,7 +648,10 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       if (!ids.size) return
       commit(
         elementsRef.current.map((el) =>
-          ids.has(el.id)
+          // A locked shape is never restyled or moved. The one allowed
+          // change is unlocking it: a patch that sets locked:false may
+          // still apply to a locked shape, nothing else may.
+          ids.has(el.id) && (!el.locked || patch.locked === false)
             ? { ...el, ...patch, updatedAt: Date.now(), version: el.version + 1 }
             : el,
         ),
@@ -682,19 +697,21 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const deleteSelected = useCallback(() => {
     if (!selectedRef.current.length) return
     const ids = new Set(selectedRef.current)
-    commit(elementsRef.current.filter((el) => !ids.has(el.id)))
+    // Locked shapes are protected from deletion, like in Excalidraw.
+    commit(elementsRef.current.filter((el) => el.locked || !ids.has(el.id)))
     setSelected([])
   }, [commit])
 
   const duplicateSelected = useCallback(() => {
     const ids = new Set(selectedRef.current)
     const copies = elementsRef.current
-      .filter((el) => ids.has(el.id))
+      .filter((el) => ids.has(el.id) && !el.locked)
       .map((el) => ({
         ...el,
         id: crypto.randomUUID(),
         x: el.x + 20,
         y: el.y + 20,
+        locked: false,
         version: 1,
         updatedAt: Date.now(),
       }))
@@ -711,6 +728,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       const indices = list.map((el, index) => (ids.has(el.id) ? index : -1)).filter((index) => index >= 0)
       const order = direction === 1 ? indices.reverse() : indices
       for (const index of order) {
+        if (list[index]?.locked) continue
         const target = index + direction
         if (target < 0 || target >= list.length) continue
         const current = list[index]!
@@ -749,25 +767,31 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   }, [commit, flash])
 
   const undo = useCallback(() => {
-    const current = elementsRef.current
-    setHistory((h) => {
-      const previous = h.past[h.past.length - 1]
-      if (!previous) return h
-      setElements(previous)
-      elementsRef.current = previous
-      return { past: h.past.slice(0, -1), future: [current, ...h.future].slice(0, 60) }
-    })
+    const h = historyRef.current
+    const previous = h.past[h.past.length - 1]
+    if (!previous) return
+    const nextHistory: HistoryState = {
+      past: h.past.slice(0, -1),
+      future: [elementsRef.current.map((el) => ({ ...el })), ...h.future].slice(0, 60),
+    }
+    historyRef.current = nextHistory
+    setHistory(nextHistory)
+    elementsRef.current = previous
+    setElements(previous)
   }, [])
 
   const redo = useCallback(() => {
-    const current = elementsRef.current
-    setHistory((h) => {
-      const next = h.future[0]
-      if (!next) return h
-      setElements(next)
-      elementsRef.current = next
-      return { past: [...h.past, current], future: h.future.slice(1) }
-    })
+    const h = historyRef.current
+    const next = h.future[0]
+    if (!next) return
+    const nextHistory: HistoryState = {
+      past: [...h.past, elementsRef.current.map((el) => ({ ...el }))],
+      future: h.future.slice(1),
+    }
+    historyRef.current = nextHistory
+    setHistory(nextHistory)
+    elementsRef.current = next
+    setElements(next)
   }, [])
 
   // ---- coordinate helpers -------------------------------------------------
@@ -820,8 +844,8 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     (type: Tool, point: { x: number; y: number }) => {
       const s = styleRef.current
       const base = newElement(type === 'image' ? 'image' : (type as SceneElement['type']), {
-        x: snapToGrid(point.x, grid),
-        y: snapToGrid(point.y, grid),
+        x: snapToGrid(point.x, gridRef.current),
+        y: snapToGrid(point.y, gridRef.current),
         strokeColor: s.currentItemStrokeColor,
         backgroundColor: type === 'text' ? 'transparent' : s.currentItemBackgroundColor,
         fillStyle: s.currentItemFillStyle,
@@ -864,7 +888,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       if (type !== 'text') gestureRef.current = { kind: 'draw', start: point, id: base.id }
       return base
     },
-    [commit, grid],
+    [commit],
   )
 
   // ---- pointer handling ---------------------------------------------------
@@ -907,9 +931,17 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     if (el && value.trim()) {
       pushHistory()
       autoSizeText(current.id, value)
-    } else if (el && !value.trim()) {
+    } else if (el && !value.trim() && el.type === 'text') {
+      // An empty standalone text box is removed. An emptied label on a
+      // shape or arrow keeps the shape — only its text is cleared.
       commit(elementsRef.current.filter((item) => item.id !== current.id))
       setSelected([])
+    } else if (el && !value.trim()) {
+      pushHistory()
+      commit(
+        elementsRef.current.map((item) => (item.id === current.id ? { ...item, text: '' } : item)),
+        false,
+      )
     }
     setEditing(null)
     // The Text tool stays active while its box is open. Only now, when the
@@ -997,11 +1029,14 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       }
       if (tool === 'eraser') {
         const target = elementAt(elementsRef.current, world, v.zoom)
+        // The first erased shape seeds the drag's one history entry. The
+        // gesture carries the flag so pointermove continues the same entry
+        // instead of pushing one per shape.
         if (target) {
           pushHistory()
           commit(elementsRef.current.filter((el) => el.id !== target.id), false)
         }
-        gestureRef.current = { kind: 'select', start: world, current: world }
+        gestureRef.current = { kind: 'select', start: world, current: world, erased: !!target }
         return
       }
       if (tool === 'laser') {
@@ -1152,7 +1187,11 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         if (tool === 'eraser' && !readOnly) {
           const target = elementAt(elementsRef.current, world, viewRef.current.zoom)
           if (target) {
-            pushHistory()
+            // One history entry for the whole drag, not one per shape hit.
+            if (!gesture.erased) {
+              pushHistory()
+              gesture.erased = true
+            }
             commit(elementsRef.current.filter((el) => el.id !== target.id), false)
           }
           return
@@ -1164,7 +1203,13 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
       if (gesture.kind === 'move') {
         if (tool === 'eraser') {
           const target = elementAt(elementsRef.current, world, viewRef.current.zoom)
-          if (target) commit(elementsRef.current.filter((el) => el.id !== target.id), false)
+          if (target) {
+            if (!gesture.erased) {
+              pushHistory()
+              gesture.erased = true
+            }
+            commit(elementsRef.current.filter((el) => el.id !== target.id), false)
+          }
           return
         }
         let dx = world.x - gesture.start.x
@@ -1262,7 +1307,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     if (gesture.kind === 'lasso') {
       const poly = gesture.points
       if (poly.length >= 3) {
-        const ids = elementsRef.current.filter((el) => lassoHitsElement(el, poly)).map((el) => el.id)
+        const ids = elementsRef.current.filter((el) => !el.locked && lassoHitsElement(el, poly)).map((el) => el.id)
         setSelected(ids)
       }
       setLassoPoints([])
@@ -1271,7 +1316,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     if (gesture.kind === 'select') {
       const box = normalizeBox(gesture.start.x, gesture.start.y, gesture.current.x, gesture.current.y)
       if (box.width > 4 || box.height > 4) {
-        const inside = elementsInBounds(elementsRef.current, box)
+        const inside = elementsInBounds(elementsRef.current, box).filter((el) => !el.locked)
         setSelected(inside.map((el) => el.id))
       }
       return
@@ -1541,7 +1586,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         const ids = new Set(selectedRef.current)
         commit(
           elementsRef.current.map((el) =>
-            ids.has(el.id) ? { ...el, x: el.x + dx, y: el.y + dy, updatedAt: Date.now() } : el,
+            ids.has(el.id) && !el.locked ? { ...el, x: el.x + dx, y: el.y + dy, updatedAt: Date.now() } : el,
           ),
           false,
         )
