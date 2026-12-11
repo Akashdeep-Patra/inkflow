@@ -2052,7 +2052,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           )}
         </div>
         {menuOpen && (
-          <div role="menu" aria-label="Scene menu" className="absolute top-12 right-2.5 z-[60] min-w-[230px] rounded-xl border border-line bg-paper p-1.5 shadow-[0_18px_40px_-16px_rgba(20,20,40,0.3)]" onMouseLeave={() => setMenuOpen(false)}>
+          <div role="menu" aria-label="Scene menu" className="absolute top-12 right-2.5 z-[60] max-h-[calc(100dvh-64px)] min-w-[230px] overflow-y-auto rounded-xl border border-line bg-paper p-1.5 shadow-[0_18px_40px_-16px_rgba(20,20,40,0.3)]" onMouseLeave={() => setMenuOpen(false)}>
             <button className="flex w-full cursor-pointer items-center gap-[9px] rounded-md px-2.5 py-2 text-left text-[13px] text-foreground outline-none select-none hover:bg-hover focus:bg-hover data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50" onClick={() => { runAction('importScene'); setMenuOpen(false) }}>
               <Icon name="folder" /> Open
             </button>
