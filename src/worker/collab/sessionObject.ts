@@ -53,11 +53,11 @@ const PROMOTE_AT = 9
 const HUB_TARGET = 2
 const MAX_SNAPSHOT = 4 * 1024 * 1024
 /**
- * The host may close, reload or lose its network for this long without
- * ending the room. A background tab is throttled, so a short grace ended
- * live sessions whenever the host looked away. Ten minutes is the limit.
+ * The host may close, reload, sleep its laptop or lose its network for as
+ * long as the session runs. The host browser holds the data, so the room
+ * waits for it: a sleeping laptop must not end a session that was meant to
+ * last an hour. Only the session clock ends it.
  */
-export const HOST_GRACE = 10 * 60 * 1000
 /** A guest that sends nothing for this long is dropped. */
 const PEER_IDLE = 2 * 60 * 1000
 /** A host that sends nothing for this long counts as away. */
@@ -507,11 +507,11 @@ export class CollabSession implements DurableObject {
     } catch {
       /* already closed */
     }
-    // No host, no session: the host browser holds the data. A reload or a
-    // short network loss must not kill the room, so wait out the grace.
+    // The host browser holds the data. A reload, a closed lid or a network
+    // loss must not kill the room, so guests wait for the host to return.
     if (peer.role === 'host') {
       this.hostAwayAt = Date.now()
-      this.broadcast({ t: 'host-away', graceMs: HOST_GRACE })
+      this.broadcast({ t: 'host-away' })
       await this.armAlarm()
       return
     }
@@ -679,7 +679,6 @@ export class CollabSession implements DurableObject {
 
   private async armAlarm() {
     const times = [this.session?.expiresAt ?? Date.now() + 60_000, Date.now() + 60_000]
-    if (this.hostAwayAt) times.push(this.hostAwayAt + HOST_GRACE)
     await this.state.storage.setAlarm(Math.min(...times) + 500)
   }
 
@@ -687,10 +686,6 @@ export class CollabSession implements DurableObject {
     if (!this.session || this.session.endedAt) return
     if (Date.now() >= this.session.expiresAt) {
       await this.finish('expired')
-      return
-    }
-    if (this.hostAwayAt && Date.now() - this.hostAwayAt >= HOST_GRACE) {
-      await this.finish('host-left')
       return
     }
     const now = Date.now()

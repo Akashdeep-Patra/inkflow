@@ -43,9 +43,10 @@ Memory only (lost on a restart, rebuilt by reconnects): `peers`, `tickets`, `rat
 A ticket lives 2 minutes and is deleted when its socket opens.
 
 The alarm runs every 60 s and at `expiresAt`. It drops a guest idle for 2 minutes and a
-host idle for 3 minutes, and ends the session at its time limit. The host socket closing
-starts the 10 minute grace (section 8). A host that is quiet for 90 s or has no open
-socket leaves its seat open, so a reload or a new connection can take it back.
+host idle for 3 minutes, and ends the session at its time limit. A host that goes away
+leaves the room waiting until that limit, because the host browser holds the data and a
+sleeping laptop must not end the session (section 8). A host that is quiet for 90 s or has
+no open socket leaves its seat open, so a reload or a new connection can take it back.
 
 ## 2b. No database
 
@@ -189,7 +190,7 @@ random seat token, keeps only its hash, and the browser shows the link
    opens a session without a seat, but the app never shows that link.
 3. `welcome` carries the snapshot. The guest editor never writes IndexedDB: the editor's
    `persist()` returns early in link mode, and there is no other write path.
-4. End: the host button, 10 minutes without the host, or 60 minutes. The object sends
+4. End: the host button, or the session time limit. The object sends
    `session-end`, closes every socket and clears the snapshot. A later join gets 410.
 5. The guest client clears the elements, clears the cursors and shows "This session has
    ended". A reload asks again and gets 410.
@@ -206,7 +207,7 @@ the scene with the guest's shape in it.
 
 | Case | Behaviour |
 | --- | --- |
-| Host tab closes | The object starts a 10 minute grace. Guests see "Host reconnecting…" and cannot edit. A host that comes back with its key resumes; after 10 minutes without the host the session ends. A hidden but open host tab is throttled, not gone, so it keeps the session. |
+| Host tab closes | Guests see "Host reconnecting…" and cannot edit. The room waits until the session time limit, so a closed lid, a lost network or a laptop that sleeps does not end the session. A host that comes back with its key resumes. A hidden but open host tab is throttled, not gone, so it keeps the session. |
 | Second host tab | Refused with `409 host-busy`: one writer per session. A host that was quiet for 90 s or lost its socket does not block the seat: the returning tab takes it over. |
 | Host reload | The tab resumes with its `sessionStorage` token and key, so peers stay connected. The same tab keeps its `peerId`, and a join with that id may take the host seat even while the old entry looks alive. |
 | Host tab sleeps or freezes | The browser throttles a hidden tab, so its socket can die without a close event. On `visibilitychange` the client trusts a socket only if the server sent a frame in the last 45 s; otherwise it joins again with a fresh ticket. A close of the old socket never drops the new peer that took the same `peerId`. |
