@@ -1,7 +1,6 @@
 import type { SceneContent } from '../../shared/types'
 import { hostKeyFor } from './hostKeyStore'
 import { makeKeyPair, publicKeyText, randomId, signText, type KeyPairJwk } from './keys'
-import { openRealtimeSocket } from './realtimeTransport'
 
 /** A refused or finished session. status 410 means it is over for good. */
 export class SessionRefused extends Error {
@@ -38,9 +37,6 @@ export type JoinTicket = {
   snapshot: SceneContent | null
   name: string
   keyPair: KeyPairJwk
-  /** Set by the hosted site, which carries the session over a realtime room. */
-  role?: 'host' | 'hub' | 'leaf' | 'viewer'
-  transport?: 'socket' | 'realtime'
 }
 
 /** The parts of a WebSocket the session state machine uses. */
@@ -280,8 +276,6 @@ export function openSessionSocket(
   ticket: JoinTicket,
   publicKeyTextValue: string,
 ): SessionSocket {
-  // The hosted site has no socket route: its room carries the same messages.
-  if (ticket.transport === 'realtime') return openRealtimeSocket(token, ticket)
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
   const query = new URLSearchParams({
     ticket: ticket.ticket,
