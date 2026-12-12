@@ -8,6 +8,7 @@ import {
   pushSnapshot,
   SessionRefused,
   type JoinTicket,
+  type SessionSocket,
 } from './session'
 import { publicKeyText, type KeyPairJwk } from './keys'
 
@@ -76,7 +77,7 @@ const CURSOR_MS = 120
 const RECONNECT_LIMIT = 10
 
 export function connectCollab(opts: CollabOptions): CollabHandle {
-  let socket: WebSocket | null = null
+  let socket: SessionSocket | null = null
   let ticket: JoinTicket | null = null
   let role: CollabRole = 'leaf'
   let selfId = ''
@@ -390,7 +391,7 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
       // A StrictMode remount, or an early close, must not open a second socket.
       if (closed || ended) return
       const keyText = publicKeyText(ticket.keyPair.publicKey)
-      socket = openSessionSocket(opts.token, ticket.ticket, ticket.peerId, keyText)
+      socket = openSessionSocket(opts.token, ticket, keyText)
       socket.onmessage = (event) => {
         lastServerAt = Date.now()
         try {

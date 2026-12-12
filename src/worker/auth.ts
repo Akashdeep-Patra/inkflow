@@ -5,6 +5,7 @@ export type Env = {
   ASSETS: Fetcher
   DB?: D1Database
   SESSIONS?: DurableObjectNamespace
+  REALTIME?: DurableObjectNamespace
   ALLOW_OPEN_ACCESS?: string
   FREEBUFF_CLIENT_ID?: string
   FREEBUFF_ISSUER?: string

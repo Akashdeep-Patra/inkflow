@@ -1,6 +1,7 @@
 import type { SceneContent } from '../../shared/types'
 import { hostKeyFor } from './hostKeyStore'
 import { makeKeyPair, publicKeyText, randomId, signText, type KeyPairJwk } from './keys'
+import { openRealtimeSocket } from './realtimeTransport'
 
 /** A refused or finished session. status 410 means it is over for good. */
 export class SessionRefused extends Error {
@@ -37,6 +38,19 @@ export type JoinTicket = {
   snapshot: SceneContent | null
   name: string
   keyPair: KeyPairJwk
+  /** Set by the hosted site, which carries the session over a realtime room. */
+  role?: 'host' | 'hub' | 'leaf' | 'viewer'
+  transport?: 'socket' | 'realtime'
+}
+
+/** The parts of a WebSocket the session state machine uses. */
+export type SessionSocket = {
+  readyState: number
+  send: (data: string) => void
+  close: (code?: number, reason?: string) => void
+  onmessage: ((event: { data: string }) => void) | null
+  onclose: (() => void) | null
+  onerror: (() => void) | null
 }
 
 const jsonHeaders = { 'content-type': 'application/json' }
@@ -263,13 +277,34 @@ export function forgetHostSession(sceneId: string): void {
 
 export function openSessionSocket(
   token: string,
-  ticket: string,
-  peerId: string,
+  ticket: JoinTicket,
   publicKeyTextValue: string,
-): WebSocket {
+): SessionSocket {
+  // The hosted site has no socket route: its room carries the same messages.
+  if (ticket.transport === 'realtime') return openRealtimeSocket(token, ticket)
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
-  const query = new URLSearchParams({ ticket, peer: peerId, pubkey: publicKeyTextValue })
-  return new WebSocket(`${scheme}://${location.host}/api/sessions/${encodeURIComponent(token)}/socket?${query}`)
+  const query = new URLSearchParams({
+    ticket: ticket.ticket,
+    peer: ticket.peerId,
+    pubkey: publicKeyTextValue,
+  })
+  const ws = new WebSocket(
+    `${scheme}://${location.host}/api/sessions/${encodeURIComponent(token)}/socket?${query}`,
+  )
+  const socket: SessionSocket = {
+    get readyState() {
+      return ws.readyState
+    },
+    send: (data) => ws.send(data),
+    close: (code, reason) => ws.close(code, reason),
+    onmessage: null,
+    onclose: null,
+    onerror: null,
+  }
+  ws.onmessage = (event) => socket.onmessage?.({ data: String(event.data) })
+  ws.onclose = () => socket.onclose?.()
+  ws.onerror = () => socket.onerror?.()
+  return socket
 }
 
 function peerKey(token: string): string {

@@ -17,6 +17,7 @@ session clock, keys and one snapshot.
 Files:
 
 - `src/worker/collab/sessionObject.ts` — the Durable Object
+- `src/worker/collab/sites.ts` — the hosted path: D1 rows plus a realtime room
 - `src/worker/collab/routes.ts` — `/api/sessions` routes on the Hono app
 - `src/client/collab/keys.ts` — ECDSA P-256 keys, sign, verify, hashes
 - `src/client/collab/hostKeyStore.ts` — the host key, in IndexedDB store `collab`
@@ -45,6 +46,25 @@ The alarm runs every 60 s and at `expiresAt`. It drops a guest idle for 2 minute
 host idle for 3 minutes, and ends the session at its time limit. The host socket closing
 starts the 10 minute grace (section 8). A host that is quiet for 90 s or has no open
 socket leaves its seat open, so a reload or a new connection can take it back.
+
+## 2b. Hosted path (Freebuff Sites)
+
+Sites cannot host our own Durable Object, so the same routes run on a second
+engine in `sites.ts`:
+
+- The session row, the invites, the peers and the snapshot live in D1 tables
+  `collab_sessions`, `collab_seats` and `collab_peers`.
+- Messages travel over a Sites realtime room, `collab:<tokenHash>`, so the token
+  never rests on the server.
+- `POST /api/sessions/:token/ticket` checks the peer token from `join` and gives
+  the browser a room ticket with the user id `host:<peerId>` or `leaf:<peerId>`.
+  Only the host id can publish an `op`; clients drop every other one.
+- `POST /api/sessions/:token/heartbeat` keeps a peer and the host seat fresh.
+- The client uses `src/client/collab/realtimeTransport.ts`, which gives the
+  realtime room the same shape as a socket, so the state machine does not need
+  a second copy.
+- `/api/sessions` uses the Durable Object when `SESSIONS` is bound (local dev,
+  own Cloudflare account) and the D1 + realtime path when it is not.
 
 ## 3. Routes
 
@@ -224,4 +244,5 @@ the scene with the guest's shape in it.
   and `handle.stats()` returns it, but the UI does not show it yet.
 - Durable Object deploy. The binding and migration are in `wrangler.jsonc`, and the
   class is exported from `src/server.ts`. Freebuff Sites cannot host an arbitrary
-  Durable Object class, so this feature runs on the Cloudflare account.
+  Durable Object class, so the hosted site uses the D1 + realtime path instead
+  (section 2b). A deploy to your own Cloudflare account can still use the object.

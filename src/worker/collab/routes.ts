@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import type { Env } from '../auth'
 import type { SceneContent } from '../../shared/types'
+import { createSitesCollabRoutes } from './sites'
 
 /**
  * Public routes for live sessions. They hold no data: every call is a thin
@@ -29,6 +30,17 @@ function sameOrigin(request: Request, env: Env): boolean {
 
 export function collabRoutes() {
   const app = new Hono<{ Bindings: Env }>()
+  // Local dev and a Cloudflare account have a session object. The hosted
+  // site does not, so it uses the D1 + realtime room path instead.
+  const sites = createSitesCollabRoutes()
+  app.use('/api/sessions', async (c, next) => {
+    if (c.env.SESSIONS) return next()
+    return sites.fetch(c.req.raw, c.env)
+  })
+  app.use('/api/sessions/*', async (c, next) => {
+    if (c.env.SESSIONS) return next()
+    return sites.fetch(c.req.raw, c.env)
+  })
 
   const stub = (env: Env, id: string) =>
     env.SESSIONS ? env.SESSIONS.get(env.SESSIONS.idFromName(id)) : null

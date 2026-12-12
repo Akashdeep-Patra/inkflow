@@ -9,5 +9,6 @@
     }
   ],
   "assetsDirectory": "./dist/client",
-  "spa": true
+  "spa": true,
+  "realtime": true
 }
