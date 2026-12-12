@@ -73,7 +73,7 @@ type PeerRecord = { name: string; role: CollabRole; pubkey: string }
 const HEARTBEAT_MS = 15_000
 const SNAPSHOT_MS = 5_000
 const CURSOR_MS = 120
-const RECONNECT_LIMIT = 5
+const RECONNECT_LIMIT = 10
 
 export function connectCollab(opts: CollabOptions): CollabHandle {
   let socket: WebSocket | null = null
@@ -91,6 +91,8 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
   let dirty = false
   let resyncRequested = false
   let lastCursorAt = 0
+  /** Last frame from the server. A sleeping tab can miss all of them. */
+  let lastServerAt = 0
   const peers = new Map<string, PeerRecord>()
   const links = new Map<string, PeerLink>()
   const cursors = new Map<string, CollabCursor>()
@@ -390,6 +392,7 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
       const keyText = publicKeyText(ticket.keyPair.publicKey)
       socket = openSessionSocket(opts.token, ticket.ticket, ticket.peerId, keyText)
       socket.onmessage = (event) => {
+        lastServerAt = Date.now()
         try {
           handleMessage(JSON.parse(String(event.data)) as Wire)
         } catch {
@@ -404,7 +407,7 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
         }
         retries += 1
         opts.onStatus('reconnecting')
-        window.setTimeout(() => void connect(false), 1200 * retries)
+        window.setTimeout(() => void connect(false), Math.min(1200 * retries, 5000))
       }
       socket.onerror = () => {
         /* onclose runs after this */
@@ -451,6 +454,37 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
     }, SNAPSHOT_MS),
   )
 
+  /**
+   * A background tab is throttled and may freeze. When it comes back, do not
+   * wait for the next timer: check the socket and reconnect now.
+   */
+  function wake() {
+    if (closed || ended || document.visibilityState !== 'visible') return
+    // A long sleep can leave a socket that looks open but is dead on the
+    // server, and a frozen tab does not answer its heartbeat. Only a socket
+    // that heard from the server in the last 45 s is trusted.
+    const fresh = socket?.readyState === WebSocket.OPEN && Date.now() - lastServerAt < 45_000
+    if (fresh) {
+      send({ t: 'heartbeat' })
+      return
+    }
+    if (socket && socket.readyState === WebSocket.CONNECTING) return
+    retries = 0
+    const old = socket
+    socket = null
+    if (old) {
+      // The next socket replaces this one; do not fire the retry loop.
+      old.onclose = null
+      try {
+        old.close()
+      } catch {
+        /* already closed */
+      }
+    }
+    void connect(false)
+  }
+  document.addEventListener('visibilitychange', wake)
+
   void connect()
 
   return {
@@ -486,10 +520,15 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
     },
     async end() {
       ended = true
-      if (ticket) await endLiveSession(opts.token, ticket.keyPair)
-      opts.onStatus('ended')
-      opts.onEnd('host')
-      closeAll()
+      try {
+        if (ticket) await endLiveSession(opts.token, ticket.keyPair)
+      } catch {
+        // The room may already be gone. The local UI must still finish.
+      } finally {
+        opts.onStatus('ended')
+        opts.onEnd('host')
+        closeAll()
+      }
     },
     close: closeAll,
     stats: () => ({ role, epoch, parent, children, links: links.size, seq, lastSeq, peers: peers.size }),
@@ -497,6 +536,7 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
 
   function closeAll() {
     closed = true
+    document.removeEventListener('visibilitychange', wake)
     for (const timer of timers) window.clearInterval(timer)
     for (const link of links.values()) link.close()
     links.clear()

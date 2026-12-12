@@ -128,6 +128,10 @@ export function useCollab(options: {
   const end = useCallback(async () => {
     await handleRef.current?.end()
     handleRef.current = null
+    shadowRef.current = []
+    // Go back to "no session". Without this the presence bar and the share
+    // dialog keep the old session on screen after the host ends it.
+    setState(EMPTY)
   }, [])
 
   useEffect(() => stop, [stop])

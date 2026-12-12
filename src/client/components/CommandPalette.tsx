@@ -56,7 +56,10 @@ export function CommandPalette({
       <DialogContent
         showCloseButton={false}
         aria-label="Command palette"
-        className="top-[6vh] max-h-[70vh] w-[min(640px,92vw)] max-w-none translate-y-0 gap-0 overflow-hidden p-0"
+        // The palette sits above every other bar, so the backdrop hides the
+        // floating toolbar and no control peeks out over the list.
+        overlayClassName="z-[100]"
+        className="top-[6vh] z-[100] max-h-[70vh] w-[min(640px,92vw)] max-w-none translate-y-0 gap-0 overflow-hidden p-0"
       >
         <Command label="Command palette" className="bg-transparent">
           <CommandInput placeholder="Search commands, scenes, collections…" />

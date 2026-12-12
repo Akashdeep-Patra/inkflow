@@ -52,8 +52,18 @@ const TICKET_TTL = 2 * 60 * 1000
 const PROMOTE_AT = 9
 const HUB_TARGET = 2
 const MAX_SNAPSHOT = 4 * 1024 * 1024
-/** The host may reload or lose its network for this long without ending. */
-export const HOST_GRACE = 12_000
+/**
+ * The host may close, reload or lose its network for this long without
+ * ending the room. A background tab is throttled, so a short grace ended
+ * live sessions whenever the host looked away. Ten minutes is the limit.
+ */
+export const HOST_GRACE = 10 * 60 * 1000
+/** A guest that sends nothing for this long is dropped. */
+const PEER_IDLE = 2 * 60 * 1000
+/** A host that sends nothing for this long counts as away. */
+const HOST_IDLE = 3 * 60 * 1000
+/** A host quiet for this long leaves its seat open for a new connection. */
+const HOST_STALE = 90_000
 
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), {
@@ -213,11 +223,24 @@ export class CollabSession implements DurableObject {
     if (!body?.pubkey) return json({ error: 'A peer key is required.' }, 400)
     // Only one tab can drive a session. A second tab of the same browser has
     // the same host key, so it is refused instead of fighting for the writer.
-    if ((await sha256Hex(body.pubkey)) === this.session?.hostKeyHash && this.host())
-      return json(
-        { error: 'This scene is already live in another tab.', code: 'host-busy' },
-        409,
-      )
+    // A host that went quiet or lost its socket may take its seat back, and
+    // the same tab (same peerId) always may: it is a resume, not a new writer.
+    if ((await sha256Hex(body.pubkey)) === this.session?.hostKeyHash) {
+      const current = this.host()
+      const sameTab = Boolean(current && body.peerId && body.peerId === current.peerId)
+      const alive =
+        current &&
+        !sameTab &&
+        Date.now() - current.lastSeen <= HOST_STALE &&
+        current.socket.readyState === 1
+      if (alive)
+        return json(
+          { error: 'This scene is already live in another tab.', code: 'host-busy' },
+          409,
+        )
+      // Keep `hostAwayAt` as it is: the socket that opens next clears it and
+      // sends `host-back`, so guests stop showing "Host reconnecting…".
+    }
     // A named invite is the truth for one browser: the first browser to open
     // it claims it, and every other browser is refused.
     let seatHash = ''
@@ -342,6 +365,16 @@ export class CollabSession implements DurableObject {
       rtt: 0,
       socket: server,
     }
+    // The same tab can come back on a new socket. Close the old one; its
+    // close handler ignores the event because the socket no longer matches.
+    const previous = this.peers.get(peerId)
+    if (previous) {
+      try {
+        previous.socket.close(1000, 'replaced')
+      } catch {
+        /* already closed */
+      }
+    }
     this.peers.set(peerId, peer)
     if (isHost && this.hostAwayAt) {
       this.hostAwayAt = null
@@ -371,8 +404,8 @@ export class CollabSession implements DurableObject {
         /* a broken message never takes the room down */
       }
     })
-    server.addEventListener('close', () => void this.drop(peerId, 'closed'))
-    server.addEventListener('error', () => void this.drop(peerId, 'error'))
+    server.addEventListener('close', () => void this.drop(peerId, 'closed', server))
+    server.addEventListener('error', () => void this.drop(peerId, 'error', server))
 
     return new Response(null, { status: 101, webSocket: client })
   }
@@ -462,9 +495,12 @@ export class CollabSession implements DurableObject {
     }
   }
 
-  private async drop(peerId: string, reason: string) {
+  private async drop(peerId: string, reason: string, socket?: WebSocket) {
     const peer = this.peers.get(peerId)
     if (!peer) return
+    // A tab that reconnects keeps its peerId. The close of its old socket
+    // must not drop the new peer that took the same id.
+    if (socket && peer.socket !== socket) return
     this.peers.delete(peerId)
     try {
       peer.socket.close(1000, reason)
@@ -659,7 +695,10 @@ export class CollabSession implements DurableObject {
     }
     const now = Date.now()
     for (const peer of [...this.peers.values()]) {
-      if (now - peer.lastSeen > 45_000) void this.drop(peer.peerId, 'idle')
+      // A hidden tab sends its heartbeat about once a minute. A short idle
+      // limit used to end a live session as soon as the host looked away.
+      const limit = peer.role === 'host' ? HOST_IDLE : PEER_IDLE
+      if (now - peer.lastSeen > limit) void this.drop(peer.peerId, 'idle')
     }
     await this.armAlarm()
   }
