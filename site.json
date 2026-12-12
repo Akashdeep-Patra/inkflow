@@ -3,5 +3,11 @@
   "name": "inflowstudio",
   "previewUrl": "https://inkflow-p4paew-preview.freebuff.site",
   "productionUrl": "https://inkflow-p4paew.freebuff.site",
-  "deployManifest": "deploy.json"
+  "deployManifest": "deploy.json",
+  "cloudflare": {
+    "worker": "inflowstudio",
+    "url": "https://inflowstudio.inkflowstudio.workers.dev",
+    "accountId": "7060cbff5201ad429533f6fb33964174",
+    "deployCommand": "bun run deploy:cf"
+  }
 }
