@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SceneContent, SceneElement } from '../../shared/types'
 import {
   connectCollab,
+  type CollabRole,
   type CollabCursor,
   type CollabHandle,
   type CollabPeerView,
@@ -20,6 +21,7 @@ export type CollabState = {
   cursors: CollabCursor[]
   session: CollabSessionInfo | null
   token: string | null
+  hostAway: boolean
 }
 
 const EMPTY: CollabState = {
@@ -29,6 +31,7 @@ const EMPTY: CollabState = {
   cursors: [],
   session: null,
   token: null,
+  hostAway: false,
 }
 
 /**
@@ -46,6 +49,7 @@ export function useCollab(options: {
   const [state, setState] = useState<CollabState>(EMPTY)
   const handleRef = useRef<CollabHandle | null>(null)
   const shadowRef = useRef<SceneElement[]>([])
+  const roleRef = useRef<CollabRole>('leaf')
   const optionsRef = useRef(options)
   optionsRef.current = options
 
@@ -60,14 +64,18 @@ export function useCollab(options: {
       stop()
       shadowRef.current = optionsRef.current.getElements()
       setState({ ...EMPTY, status: 'connecting', token })
-      handleRef.current = connectCollab({
+      const handle = connectCollab({
         token,
         name: optionsRef.current.name,
         keyPair,
         getContent: () => optionsRef.current.getContent(),
         onRemoteOps: (ops) => {
           const next = optionsRef.current.onRemoteOps(ops)
-          shadowRef.current = next
+          // On the host these are guest intents: the host must still apply
+          // them to its own state AND broadcast the result, so the shadow
+          // stays behind and the diff sends it out. On a guest the change
+          // came from the host, so it moves the shadow forward.
+          if (roleRef.current !== 'host') shadowRef.current = next
         },
         onSnapshot: (content) => {
           optionsRef.current.onSnapshot(content)
@@ -81,12 +89,18 @@ export function useCollab(options: {
             const cursors = status === 'ended' || status === 'failed' ? [] : prev.cursors
             return { ...prev, status, note: note ?? '', cursors }
           }),
-        onSession: (session) => setState((prev) => ({ ...prev, session, token })),
+        onSession: (session) => {
+          roleRef.current = session.role
+          setState((prev) => ({ ...prev, session, token }))
+        },
+        onHostAway: (away) => setState((prev) => ({ ...prev, hostAway: away })),
         onEnd: (reason) => {
           shadowRef.current = []
           optionsRef.current.onEnd(reason)
         },
       })
+      handleRef.current = handle
+      ;(globalThis as { __collab?: CollabHandle }).__collab = handle
     },
     [stop],
   )

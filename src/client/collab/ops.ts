@@ -73,3 +73,28 @@ export function applyOps(list: SceneElement[], ops: CollabOp[]): SceneElement[] 
   }
   return next
 }
+
+/**
+ * How an incoming op batch relates to what this peer already applied.
+ * `gap` means an op went missing, so the peer must ask for a full state.
+ */
+export function incomingAction(
+  lastSeq: number,
+  seq: number,
+  isFull: boolean,
+): 'apply' | 'drop' | 'gap' {
+  if (!seq) return 'apply'
+  if (seq <= lastSeq) return 'drop'
+  if (!isFull && lastSeq > 0 && seq > lastSeq + 1) return 'gap'
+  return 'apply'
+}
+
+/** Keeps the last `size` op ids, so a duplicate delivery is ignored. */
+export function rememberOp(seen: Set<string>, id: string, size = 64): void {
+  if (!id) return
+  seen.add(id)
+  if (seen.size > size) {
+    const oldest = seen.values().next().value
+    if (oldest !== undefined) seen.delete(oldest)
+  }
+}

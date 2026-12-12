@@ -93,6 +93,13 @@ batch, 5000 elements per snapshot.
 - Ops: `{ t:'op', seq, epoch, from, ops }` where an op is `{ kind:'upsert', elements }`,
   `{ kind:'delete', ids }` or `{ kind:'replace', elements }`. The host assigns `seq`.
   A guest drops an op whose `epoch` is older, or whose `seq` it already applied.
+- Order and gaps (`incomingAction` in `ops.ts`): a `full` op always applies; an op with
+  `seq` one more than the last applies; an op with a bigger jump means a lost message,
+  so the guest sends `{ t:'resync' }` once and waits for the host's full state.
+- Dedupe: every host batch gets an `opId`. `rememberOp` keeps the last 64 ids, so a
+  relay copy of a message that already came over a channel is ignored.
+- The host keeps its `seq` across a reload in `sessionStorage`
+  (`inkflow.collab.seq.<token>`), so numbers never go backwards for a live guest.
 - Cursors: 8 a second, not sequenced. A cursor older than 4 s is removed.
 - Fallback: when a channel is not open, the same message goes through `relay` and the
   object forwards it to one peer. This is what makes the first seconds reliable and
@@ -116,6 +123,9 @@ host ── hub A ── leaves 1-6
 - A hub that leaves sends its leaves back to the host. The object re-trees at most once
   every 30 s.
 - The host keeps its hub links if the room shrinks.
+- A newcomer gets the truth at once: the stored snapshot can be 5 s old, so the host
+  sends a `full` op to each peer it sees for the first time (`peer-join` or `tree`).
+  This also repairs a guest that joined while the host was away.
 
 ## 7. Access rule
 
@@ -143,7 +153,10 @@ the scene with the guest's shape in it.
 
 | Case | Behaviour |
 | --- | --- |
-| Host tab closes | The object sees the host socket close and ends the session. |
+| Host tab closes | The object starts a 12 s grace. Guests see "Host reconnecting…" and cannot edit. A host that comes back with its key resumes; after 12 s the session ends. |
+| Second host tab | Refused with `409 host-busy`: one writer per session. |
+| Host reload | The tab resumes with its `sessionStorage` token and key, so peers stay connected. |
+| Second tab in the same browser | Joins as a normal guest. Only the host tab writes IndexedDB, so the two tabs cannot fight over the saved scene. |
 | Guest socket drops | The client re-joins up to 5 times with backoff, then shows a failure note. |
 | Data channel fails | Ops go through `relay`; cursors still use the socket. |
 | Object restarts | `session`, `snapshot` and `seq` reload from storage. Guests re-join with a new ticket. |
@@ -165,8 +178,8 @@ the scene with the guest's shape in it.
 
 - TURN. Only Google STUN is configured; a strict network falls back to the relay.
 - Host handover. The plan says no host, no session.
-- A debug overlay with role, epoch, parent and seq. The object sends everything needed;
-  the UI does not show it yet.
+- A debug overlay with role, epoch, parent and seq. The object sends everything needed
+  and `handle.stats()` returns it, but the UI does not show it yet.
 - Durable Object deploy. The binding and migration are in `wrangler.jsonc`, and the
   class is exported from `src/server.ts`. Freebuff Sites cannot host an arbitrary
   Durable Object class, so this feature runs on the Cloudflare account.

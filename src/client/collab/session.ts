@@ -121,6 +121,50 @@ export async function pushSnapshot(
   return response.ok
 }
 
+export type SessionInfo = {
+  live: boolean
+  permission: 'view' | 'edit'
+  sceneId: string
+  expiresAt: number
+  peers: number
+}
+
+/** Whether a link still has a live session, without joining it. */
+export async function sessionInfo(token: string): Promise<SessionInfo> {
+  const response = await fetch(`/api/sessions/${encodeURIComponent(token)}`)
+  if (!response.ok) throw new SessionRefused(await readError(response), response.status)
+  return (await response.json()) as SessionInfo
+}
+
+// sessionStorage is per tab, so only the tab that started a session resumes it.
+function hostKeyName(sceneId: string): string {
+  return `inkflow.collab.host.${sceneId}`
+}
+
+export function rememberHostSession(sceneId: string, token: string): void {
+  try {
+    sessionStorage.setItem(hostKeyName(sceneId), token)
+  } catch {
+    /* storage can be off */
+  }
+}
+
+export function hostSessionFor(sceneId: string): string | null {
+  try {
+    return sessionStorage.getItem(hostKeyName(sceneId))
+  } catch {
+    return null
+  }
+}
+
+export function forgetHostSession(sceneId: string): void {
+  try {
+    sessionStorage.removeItem(hostKeyName(sceneId))
+  } catch {
+    /* storage can be off */
+  }
+}
+
 export function openSessionSocket(
   token: string,
   ticket: string,

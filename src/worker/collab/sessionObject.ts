@@ -42,6 +42,8 @@ const TICKET_TTL = 2 * 60 * 1000
 const PROMOTE_AT = 9
 const HUB_TARGET = 2
 const MAX_SNAPSHOT = 4 * 1024 * 1024
+/** The host may reload or lose its network for this long without ending. */
+export const HOST_GRACE = 12_000
 
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), {
@@ -60,6 +62,7 @@ export class CollabSession implements DurableObject {
   private seq = 0
   private lastParents = ''
   private rates = new Map<string, { start: number; count: number }>()
+  private hostAwayAt: number | null = null
 
   constructor(state: DurableObjectState) {
     this.state = state
@@ -138,6 +141,13 @@ export class CollabSession implements DurableObject {
     const refusal = this.refuse(body?.tokenHash)
     if (refusal) return refusal
     if (!body?.pubkey) return json({ error: 'A peer key is required.' }, 400)
+    // Only one tab can drive a session. A second tab of the same browser has
+    // the same host key, so it is refused instead of fighting for the writer.
+    if ((await sha256Hex(body.pubkey)) === this.session?.hostKeyHash && this.host())
+      return json(
+        { error: 'This scene is already live in another tab.', code: 'host-busy' },
+        409,
+      )
     const peerId = body.peerId?.slice(0, 64) || crypto.randomUUID()
     const ticket = crypto.randomUUID() + crypto.randomUUID()
     this.tickets.set(ticket, {
@@ -238,6 +248,11 @@ export class CollabSession implements DurableObject {
       socket: server,
     }
     this.peers.set(peerId, peer)
+    if (isHost && this.hostAwayAt) {
+      this.hostAwayAt = null
+      this.broadcast({ t: 'host-back' }, peerId)
+      await this.armAlarm()
+    }
 
     this.send(peer, {
       t: 'welcome',
@@ -297,6 +312,13 @@ export class CollabSession implements DurableObject {
         if (target) this.send(target, { t: 'relay', from: peer.peerId, data: msg.data })
         return
       }
+      case 'resync': {
+        // A guest missed an op. The host answers with a full state.
+        if (peer.role === 'viewer') return
+        const host = this.host()
+        if (host && host.peerId !== peer.peerId) this.send(host, { t: 'resync', from: peer.peerId })
+        return
+      }
       case 'intent': {
         if (peer.role === 'viewer') return
         const host = this.host()
@@ -353,9 +375,12 @@ export class CollabSession implements DurableObject {
     } catch {
       /* already closed */
     }
-    // No host, no session: the host browser holds the data.
+    // No host, no session: the host browser holds the data. A reload or a
+    // short network loss must not kill the room, so wait out the grace.
     if (peer.role === 'host') {
-      await this.finish('host-left')
+      this.hostAwayAt = Date.now()
+      this.broadcast({ t: 'host-away', graceMs: HOST_GRACE })
+      await this.armAlarm()
       return
     }
     this.broadcast({ t: 'peer-leave', peer: peerId })
@@ -519,17 +544,19 @@ export class CollabSession implements DurableObject {
   }
 
   private async armAlarm() {
-    const at = Math.min(
-      (this.session?.expiresAt ?? Date.now() + 60_000) + 1000,
-      Date.now() + 60_000,
-    )
-    await this.state.storage.setAlarm(at)
+    const times = [this.session?.expiresAt ?? Date.now() + 60_000, Date.now() + 60_000]
+    if (this.hostAwayAt) times.push(this.hostAwayAt + HOST_GRACE)
+    await this.state.storage.setAlarm(Math.min(...times) + 500)
   }
 
   async alarm() {
     if (!this.session || this.session.endedAt) return
     if (Date.now() >= this.session.expiresAt) {
       await this.finish('expired')
+      return
+    }
+    if (this.hostAwayAt && Date.now() - this.hostAwayAt >= HOST_GRACE) {
+      await this.finish('host-left')
       return
     }
     const now = Date.now()

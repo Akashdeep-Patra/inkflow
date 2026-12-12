@@ -45,9 +45,16 @@ async function write(key: string, value: unknown): Promise<void> {
 
 export async function hostKeyFor(workspaceId: string): Promise<KeyPairJwk> {
   const key = `host:${workspaceId}`
-  const existing = await read<KeyPairJwk>(key)
-  if (existing?.publicKey && existing.privateKey) return existing
-  const pair = await makeKeyPair()
-  await write(key, pair)
-  return pair
+  const load = async () => {
+    const existing = await read<KeyPairJwk>(key)
+    if (existing?.publicKey && existing.privateKey) return existing
+    const pair = await makeKeyPair()
+    await write(key, pair)
+    // Two tabs can reach this line together. The first write wins: read it
+    // back so both tabs end up with the same key.
+    return (await read<KeyPairJwk>(key)) ?? pair
+  }
+  // Web Locks serialise the read-check-write across tabs where it exists.
+  const locks = (navigator as Navigator & { locks?: LockManager }).locks
+  return locks?.request ? locks.request(`inkflow.host-key.${workspaceId}`, load) : load()
 }

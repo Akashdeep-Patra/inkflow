@@ -78,7 +78,14 @@ import { CommandPalette, type Command } from './CommandPalette'
 import { EditorSkeleton } from './Skeleton'
 import { CommentsPanel } from './CommentsPanel'
 import { ShareDialog } from './ShareDialog'
-import { startLiveSession } from '../collab/session'
+import {
+  forgetHostSession,
+  hostSessionFor,
+  rememberHostSession,
+  sessionInfo,
+  startLiveSession,
+} from '../collab/session'
+import { hostKeyFor } from '../collab/hostKeyStore'
 import { applyOps } from '../collab/ops'
 import { useCollab } from '../collab/useCollab'
 import { Input } from './Input'
@@ -590,6 +597,22 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           }
           setStatus('saved')
           thumbMissingRef.current = !data.scene.thumbnail
+          // Only the tab that started a session keeps this token, so a reload
+          // resumes the room and a second tab never takes it over.
+          const remembered = hostSessionFor(sceneId)
+          if (remembered) {
+            try {
+              const info = await sessionInfo(remembered)
+              if (info.live) {
+                const key = await hostKeyFor(workspace?.workspace.id ?? 'local')
+                startCollab(remembered, key)
+              } else {
+                forgetHostSession(sceneId)
+              }
+            } catch {
+              forgetHostSession(sceneId)
+            }
+          }
         }
         loadedRef.current = true
       } catch (e) {
@@ -608,17 +631,19 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   // A guest learns its rights from the session, not from the link.
   useEffect(() => {
     if (!token || !collab.session) return
-    setReadOnly(collab.session.permission !== 'edit')
+    setReadOnly(collab.session.permission !== 'edit' || collab.hostAway)
     loadedRef.current = true
     setStatus('saved')
-  }, [collab.session, token])
+  }, [collab.hostAway, collab.session, token])
 
   // Send local changes into the session. Remote changes move the shadow
   // first, so they are never echoed back as a new edit.
   useEffect(() => {
     if (collab.status !== 'live' && collab.status !== 'reconnecting') return
+    // While the host is away, edits are paused and would be dropped.
+    if (collab.hostAway) return
     notifyCollab(elements)
-  }, [elements, collab.status, notifyCollab])
+  }, [elements, collab.hostAway, collab.status, notifyCollab])
 
   // Peer cursors use the same world transform as the canvas.
   useEffect(() => {
@@ -645,6 +670,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         permission,
         content,
       })
+      rememberHostSession(sceneId, session.token)
       startCollab(session.token, session.keyPair)
     },
     [grid, sceneId, startCollab, theme, workspace],
@@ -652,8 +678,9 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
   const endSession = useCallback(async () => {
     await endCollab()
+    forgetHostSession(sceneId)
     setSessionEnded(false)
-  }, [endCollab])
+  }, [endCollab, sceneId])
 
   // ---- autosave -----------------------------------------------------------
   const persist = useCallback(
@@ -2471,7 +2498,13 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               {collab.session?.role === 'host' ? (
                 <button type="button" className="text-destructive" onClick={() => void endSession()}>End</button>
               ) : (
-                <span className="text-muted">{collab.session?.permission === 'edit' ? 'You can edit' : 'View only'}</span>
+                <span className="text-muted">
+                  {collab.hostAway
+                    ? 'Host reconnecting…'
+                    : collab.session?.permission === 'edit'
+                      ? 'You can edit'
+                      : 'View only'}
+                </span>
               )}
               {collab.status === 'reconnecting' && <span className="text-muted">Reconnecting…</span>}
             </div>

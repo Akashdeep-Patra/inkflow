@@ -1,5 +1,5 @@
 import type { SceneContent } from '../../shared/types'
-import type { CollabOp } from './ops'
+import { incomingAction, rememberOp, type CollabOp } from './ops'
 import { createPeerLink, type PeerLink } from './peer'
 import {
   endLiveSession,
@@ -35,6 +35,8 @@ export type CollabOptions = {
   onStatus: (status: CollabStatus, note?: string) => void
   onSession: (info: CollabSessionInfo) => void
   onEnd: (reason: string) => void
+  /** A guest hears this when the host drops and when it comes back. */
+  onHostAway?: (away: boolean) => void
 }
 
 export type CollabHandle = {
@@ -49,6 +51,8 @@ export type CollabHandle = {
     children: string[]
     links: number
     seq: number
+    lastSeq: number
+    peers: number
   }
 }
 
@@ -74,10 +78,13 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
   let ended = false
   let retries = 0
   let dirty = false
+  let resyncRequested = false
   let lastCursorAt = 0
   const peers = new Map<string, PeerRecord>()
   const links = new Map<string, PeerLink>()
   const cursors = new Map<string, CollabCursor>()
+  const seenOps = new Set<string>()
+  const fullSent = new Set<string>()
   const timers: number[] = []
 
   opts.onStatus('connecting')
@@ -104,6 +111,43 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
     send({ t: 'signal', to, data })
   }
 
+  /** The host's own op numbers survive a reload through sessionStorage. */
+  function seqKey(): string {
+    return `inkflow.collab.seq.${opts.token}`
+  }
+
+  function rememberSeq() {
+    try {
+      sessionStorage.setItem(seqKey(), String(seq))
+    } catch {
+      /* storage can be off */
+    }
+  }
+
+  /** A complete scene for one peer: used after a gap and for a newcomer. */
+  function sendFull(peerId: string) {
+    if (role !== 'host' || !peerId) return
+    seq += 1
+    rememberSeq()
+    fullSent.add(peerId)
+    sendTo(peerId, {
+      t: 'op',
+      seq,
+      epoch,
+      from: selfId,
+      full: true,
+      opId: `full-${seq}`,
+      ops: [{ kind: 'replace', elements: opts.getContent().elements }],
+    })
+  }
+
+  /** One peer, direct when its channel is open, else relayed by the object. */
+  function sendTo(peerId: string, payload: Wire) {
+    const link = links.get(peerId)
+    if (link?.send(payload)) return
+    send({ t: 'relay', to: peerId, data: payload })
+  }
+
   function linkTo(peerId: string, initiator: boolean): PeerLink {
     const existing = links.get(peerId)
     if (existing) return existing
@@ -127,10 +171,24 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
     if (kind === 'op') {
       if (role === 'host') return
       const opEpoch = Number(message.epoch ?? epoch)
-      const opSeq = Number(message.seq ?? 0)
       if (opEpoch < epoch) return
-      if (opEpoch === epoch && opSeq && opSeq <= lastSeq) return
+      const opId = String(message.opId ?? '')
+      if (opId && seenOps.has(opId)) return
+      const opSeq = Number(message.seq ?? 0)
+      const isFull = message.full === true
+      const action = incomingAction(lastSeq, opSeq, isFull)
+      if (action === 'drop') return
+      if (action === 'gap') {
+        // An op went missing: ask once, then take the next full state.
+        if (!resyncRequested) {
+          resyncRequested = true
+          send({ t: 'resync' })
+        }
+        return
+      }
+      if (opId) rememberOp(seenOps, opId)
       if (opSeq) lastSeq = opSeq
+      resyncRequested = false
       opts.onRemoteOps((message.ops as CollabOp[]) ?? [])
       return
     }
@@ -169,6 +227,12 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
       }
       emitPeers()
     }
+    // A peer that joined while the host was away needs the truth too.
+    if (role === 'host') {
+      for (const peerId of peers.keys()) {
+        if (peerId !== selfId && !fullSent.has(peerId)) sendFull(peerId)
+      }
+    }
     // The parent always offers, so only children need a new link here.
     for (const child of children) if (!links.has(child)) linkTo(child, true)
     for (const [peerId, link] of links) {
@@ -187,7 +251,20 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
         role = (message.role as CollabRole) ?? 'leaf'
         epoch = Number(message.epoch ?? 1)
         seq = Number(message.seq ?? 0)
+        if (role === 'host') {
+          let stored = 0
+          try {
+            stored = Number(sessionStorage.getItem(seqKey()) ?? 0) || 0
+          } catch {
+            stored = 0
+          }
+          seq = Math.max(seq, stored)
+          rememberSeq()
+        }
         lastSeq = seq
+        resyncRequested = false
+        seenOps.clear()
+        fullSent.clear()
         retries = 0
         if (Array.isArray(message.peers)) {
           for (const raw of message.peers as Array<Record<string, unknown>>) {
@@ -223,6 +300,8 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
           pubkey: String(peer.pubkey ?? ''),
         })
         emitPeers()
+        // The stored snapshot can be seconds old; send the truth now.
+        if (role === 'host') sendFull(String(peer.peerId))
         return
       }
       case 'peer-leave': {
@@ -257,8 +336,22 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
       case 'cur':
         receive(message)
         return
+      case 'resync': {
+        if (role !== 'host') return
+        sendFull(String(message.from ?? ''))
+        return
+      }
+      case 'host-away': {
+        if (role !== 'host') opts.onHostAway?.(true)
+        return
+      }
+      case 'host-back': {
+        if (role !== 'host') opts.onHostAway?.(false)
+        return
+      }
       case 'session-end': {
         ended = true
+        if (role !== 'host') opts.onHostAway?.(false)
         opts.onStatus('ended')
         opts.onEnd(String(message.reason ?? 'host'))
         return
@@ -302,6 +395,14 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
       }
     } catch (error) {
       if (error instanceof SessionRefused) {
+        // Another tab may still hold the writer role for a moment after a
+        // reload. Wait for it, then give up with a clear message.
+        if (error.status === 409 && retries < 3 && !closed) {
+          retries += 1
+          opts.onStatus('reconnecting', error.message)
+          window.setTimeout(() => void connect(false), 800 * retries)
+          return
+        }
         ended = true
         opts.onStatus(error.status === 410 ? 'ended' : 'failed', error.message)
         if (error.status === 410) opts.onEnd('expired')
@@ -342,15 +443,14 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
       dirty = true
       if (role === 'host') {
         seq += 1
-        const payload: Wire = { t: 'op', seq, epoch, from: selfId, ops }
+        rememberSeq()
+        const payload: Wire = { t: 'op', seq, epoch, from: selfId, opId: `op-${seq}`, ops }
         const targets = new Set([...children, ...peers.keys()])
         targets.delete(selfId)
         for (const peerId of targets) {
           if (peerId === parent) continue
-          const link = links.get(peerId)
-          if (link?.send(payload)) continue
           // A guest whose channel is not open yet still gets the change.
-          send({ t: 'relay', to: peerId, data: payload })
+          sendTo(peerId, payload)
         }
         return
       }
@@ -376,7 +476,7 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
       closeAll()
     },
     close: closeAll,
-    stats: () => ({ role, epoch, parent, children, links: links.size, seq }),
+    stats: () => ({ role, epoch, parent, children, links: links.size, seq, lastSeq, peers: peers.size }),
   }
 
   function closeAll() {
