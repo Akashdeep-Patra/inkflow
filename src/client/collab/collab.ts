@@ -14,7 +14,15 @@ import { publicKeyText, type KeyPairJwk } from './keys'
 export type CollabRole = 'host' | 'hub' | 'leaf' | 'viewer'
 export type CollabStatus = 'connecting' | 'live' | 'reconnecting' | 'ended' | 'failed'
 export type CollabPeerView = { peerId: string; name: string; role: CollabRole }
-export type CollabCursor = { peerId: string; name: string; x: number; y: number; at: number }
+export type CollabCursor = {
+  peerId: string
+  name: string
+  x: number
+  y: number
+  /** The tool the peer is on, so the bar can say what they are doing. */
+  tool: string
+  at: number
+}
 
 export type CollabSessionInfo = {
   role: CollabRole
@@ -27,6 +35,9 @@ export type CollabOptions = {
   token: string
   name: string
   keyPair?: KeyPairJwk
+  /** A named invite from the host. The invite, not the link, is the truth. */
+  seat?: string
+  claimId?: string
   getContent: () => SceneContent
   onRemoteOps: (ops: CollabOp[]) => void
   onSnapshot: (content: SceneContent, seq: number) => void
@@ -41,7 +52,7 @@ export type CollabOptions = {
 
 export type CollabHandle = {
   sendLocalOps: (ops: CollabOp[]) => void
-  setCursor: (x: number, y: number) => void
+  setCursor: (x: number, y: number, tool?: string) => void
   end: () => Promise<void>
   close: () => void
   stats: () => {
@@ -205,6 +216,7 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
         name: String(message.name ?? peers.get(peerId)?.name ?? 'Guest'),
         x: Number(message.x) || 0,
         y: Number(message.y) || 0,
+        tool: String(message.tool ?? ''),
         at: Date.now(),
       })
       emitCursors()
@@ -368,7 +380,11 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
   async function connect(isRetry = false) {
     if (closed || ended) return
     try {
-      if (!isRetry || !ticket) ticket = await joinLiveSession(opts.token, opts.name, opts.keyPair)
+      if (!isRetry || !ticket)
+        ticket = await joinLiveSession(opts.token, opts.name, opts.keyPair, {
+          seat: opts.seat,
+          claimId: opts.claimId,
+        })
       // A StrictMode remount, or an early close, must not open a second socket.
       if (closed || ended) return
       const keyText = publicKeyText(ticket.keyPair.publicKey)
@@ -461,12 +477,12 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
       }
       send(payload)
     },
-    setCursor(x, y) {
+    setCursor(x, y, tool) {
       if (closed || ended) return
       const now = Date.now()
       if (now - lastCursorAt < CURSOR_MS) return
       lastCursorAt = now
-      send({ t: 'cur', x, y })
+      send({ t: 'cur', x, y, tool })
     },
     async end() {
       ended = true

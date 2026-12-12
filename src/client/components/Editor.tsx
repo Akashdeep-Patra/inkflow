@@ -78,15 +78,25 @@ import { CommandPalette, type Command } from './CommandPalette'
 import { EditorSkeleton } from './Skeleton'
 import { CommentsPanel } from './CommentsPanel'
 import { ShareDialog } from './ShareDialog'
+import { PresenceBar, activityLabel } from './PresenceBar'
+import { UserAvatar } from './UserAvatar'
+import { avatarColor } from '../collab/avatar'
 import {
+  claimFor,
+  createInvite,
   forgetHostSession,
   hostSessionFor,
+  invitesFor,
+  inviteUrl,
   rememberHostSession,
+  revokeInvite,
   sessionInfo,
   startLiveSession,
+  type LiveInvite,
 } from '../collab/session'
 import { hostKeyFor } from '../collab/hostKeyStore'
 import { applyOps } from '../collab/ops'
+import type { KeyPairJwk } from '../collab/keys'
 import { useCollab } from '../collab/useCollab'
 import { Input } from './Input'
 import {
@@ -107,6 +117,8 @@ type Props = {
   session: Session
   workspace: WorkspaceData | null
   token?: string
+  /** The named invite from `/l/<token>?k=…`. One browser per invite. */
+  seat?: string
   onExit: () => void
   onSceneChanged?: (scene: SceneMeta) => void
 }
@@ -327,7 +339,7 @@ function lassoHitsElement(el: SceneElement, polygon: Array<{ x: number; y: numbe
   return corners.some((corner) => pointInPolygon(corner, polygon))
 }
 
-export function Editor({ sceneId, session, workspace, token, onExit, onSceneChanged }: Props) {
+export function Editor({ sceneId, session, workspace, token, seat, onExit, onSceneChanged }: Props) {
   const [elements, setElements] = useState<SceneElement[]>([])
   const [selected, setSelected] = useState<string[]>([])
   const [tool, setTool] = useState<Tool>('select')
@@ -378,6 +390,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const [error, setError] = useState('')
   const [readOnly, setReadOnly] = useState(false)
   const [sessionEnded, setSessionEnded] = useState(false)
+  const [invites, setInvites] = useState<LiveInvite[]>([])
   // One switch freezes the whole scene: no draw, move, resize, style, delete
   // or undo until it is turned off again.
   const [sceneLocked, setSceneLocked] = useState(false)
@@ -472,6 +485,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   const lastThumbRef = useRef(0)
   const thumbMissingRef = useRef(false)
   const loadedRef = useRef(false)
+  const hostKeyRef = useRef<KeyPairJwk | null>(null)
   const titleRef = useRef('Untitled')
   const saveTimer = useRef<number | null>(null)
   const localClipboard = useRef<string>('')
@@ -570,7 +584,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         if (token) {
           // A guest gets the scene from the session object, never from disk.
           setTitle('Live scene')
-          startCollab(token)
+          startCollab(token, undefined, seat)
           setStatus('saved')
         } else {
           const data = await api.scene(sceneId)
@@ -605,6 +619,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               const info = await sessionInfo(remembered)
               if (info.live) {
                 const key = await hostKeyFor(workspace?.workspace.id ?? 'local')
+                hostKeyRef.current = key
                 startCollab(remembered, key)
               } else {
                 forgetHostSession(sceneId)
@@ -645,6 +660,11 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     notifyCollab(elements)
   }, [elements, collab.hostAway, collab.status, notifyCollab])
 
+  const toolRef = useRef<Tool>(tool)
+  useEffect(() => {
+    toolRef.current = tool
+  }, [tool])
+
   // Peer cursors use the same world transform as the canvas.
   useEffect(() => {
     const node = wrapperRef.current
@@ -652,11 +672,38 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     const onMove = (event: PointerEvent) => {
       const rect = node.getBoundingClientRect()
       const v = viewRef.current
-      sendCursor((event.clientX - rect.left) / v.zoom + v.scrollX, (event.clientY - rect.top) / v.zoom + v.scrollY)
+      sendCursor(
+        (event.clientX - rect.left) / v.zoom + v.scrollX,
+        (event.clientY - rect.top) / v.zoom + v.scrollY,
+        toolRef.current,
+      )
     }
     node.addEventListener('pointermove', onMove)
     return () => node.removeEventListener('pointermove', onMove)
   }, [collab.session, sendCursor])
+
+  // Named invites rest in this browser; the tokens never reach the server.
+  useEffect(() => {
+    setInvites(collab.token && !token ? invitesFor(collab.token) : [])
+  }, [collab.token, token])
+
+  const addInvite = useCallback(
+    async (name: string) => {
+      if (!collab.token || !hostKeyRef.current) throw new Error('Start a live session first.')
+      const invite = await createInvite(collab.token, hostKeyRef.current, name)
+      setInvites((list) => [...list.filter((row) => row.seat !== invite.seat), invite])
+    },
+    [collab.token],
+  )
+
+  const removeInvite = useCallback(
+    async (inviteSeat: string) => {
+      if (!collab.token || !hostKeyRef.current) return
+      await revokeInvite(collab.token, hostKeyRef.current, inviteSeat)
+      setInvites((list) => list.filter((row) => row.seat !== inviteSeat))
+    },
+    [collab.token],
+  )
 
   const startSession = useCallback(
     async (permission: 'view' | 'edit') => {
@@ -671,6 +718,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         content,
       })
       rememberHostSession(sceneId, session.token)
+      hostKeyRef.current = session.keyPair
       startCollab(session.token, session.keyPair)
     },
     [grid, sceneId, startCollab, theme, workspace],
@@ -2490,24 +2538,18 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
       <div className="relative min-h-0 flex-1 overflow-hidden">
 
-        {collab.status !== 'idle' && collab.status !== 'ended' && (
-          <div className="pointer-events-none absolute inset-x-0 top-[60px] z-20 flex justify-center p-2">
-            <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-line bg-paper/95 px-3 py-1.5 text-[12px] shadow-sm">
-              <span className="size-2 rounded-full bg-accent" aria-hidden />
-              <span>Live session · {collab.peers.filter((peer) => peer.peerId !== collab.session?.selfId).length} here</span>
-              {collab.session?.role === 'host' ? (
-                <button type="button" className="text-destructive" onClick={() => void endSession()}>End</button>
-              ) : (
-                <span className="text-muted">
-                  {collab.hostAway
-                    ? 'Host reconnecting…'
-                    : collab.session?.permission === 'edit'
-                      ? 'You can edit'
-                      : 'View only'}
-                </span>
-              )}
-              {collab.status === 'reconnecting' && <span className="text-muted">Reconnecting…</span>}
-            </div>
+        {collab.status !== 'idle' && collab.status !== 'ended' && collab.session && (
+          <div className="pointer-events-none absolute top-[64px] z-20 flex justify-end" style={{ right: showProperties ? 252 : 12 }}>
+            <PresenceBar
+              peers={collab.peers}
+              selfId={collab.session.selfId}
+              cursors={collab.cursors}
+              role={collab.session.role}
+              permission={collab.session.permission}
+              hostAway={collab.hostAway}
+              reconnecting={collab.status === 'reconnecting'}
+              onOpenPeople={() => setPanel('share')}
+            />
           </div>
         )}
 
@@ -2645,16 +2687,28 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
           {collab.cursors.length > 0 && (
             <div className="pointer-events-none absolute inset-0 z-10">
-              {collab.cursors.map((cursor) => (
-                <div
-                  key={cursor.peerId}
-                  className="absolute"
-                  style={{ left: (cursor.x - view.scrollX) * view.zoom, top: (cursor.y - view.scrollY) * view.zoom }}
-                >
-                  <span className="block size-2.5 rounded-full border border-paper bg-accent" />
-                  <span className="mt-0.5 block rounded bg-paper/90 px-1 text-[10.5px] text-foreground shadow-sm">{cursor.name}</span>
-                </div>
-              ))}
+              {collab.cursors.map((cursor) => {
+                const tone = avatarColor(cursor.peerId, cursor.name)
+                return (
+                  <div
+                    key={cursor.peerId}
+                    className="absolute"
+                    style={{ left: (cursor.x - view.scrollX) * view.zoom, top: (cursor.y - view.scrollY) * view.zoom }}
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" className="drop-shadow-sm" aria-hidden>
+                      <path d="M5 3 L19 11 L12.2 12.6 L9 20 Z" fill={tone} stroke="var(--paper)" strokeWidth="1.6" strokeLinejoin="round" />
+                    </svg>
+                    <span
+                      className="mt-0.5 flex w-max items-center gap-1 rounded-full px-1.5 py-0.5 text-[10.5px] whitespace-nowrap shadow-sm"
+                      style={{ background: tone, color: 'var(--paper)' }}
+                    >
+                      <UserAvatar name={cursor.name} seed={cursor.peerId} size={13} />
+                      {cursor.name}
+                      {cursor.tool ? <span className="opacity-80">· {activityLabel(cursor.tool)}</span> : null}
+                    </span>
+                  </div>
+                )
+              })}
             </div>
           )}
 
@@ -3297,6 +3351,17 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
         </div>
       </div>
 
+      {token && collab.status === 'failed' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-paper/95 p-6">
+          <div className="flex max-w-[420px] flex-col items-center gap-2 text-center">
+            <h2 className="m-0">Could not open this link</h2>
+            <p className="text-muted text-sm">
+              {collab.note || 'This link is not valid any more. Ask the host for a new one.'}
+            </p>
+            <Button type="button" onClick={onExit}>Back to my scenes</Button>
+          </div>
+        </div>
+      )}
       {(sessionEnded || (token && collab.status === 'ended')) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-paper/95 p-6">
           <div className="flex max-w-[420px] flex-col items-center gap-2 text-center">
@@ -3315,18 +3380,23 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           live={
             collab.token
               ? {
-                  url: `${location.origin}/s/${collab.token}`,
+                  token: collab.token,
                   selfId: collab.session?.selfId ?? '',
                   permission: collab.session?.permission ?? 'view',
                   role: collab.session?.role ?? 'leaf',
                   peers: collab.peers,
+                  cursors: collab.cursors,
+                  invites,
                   expiresAt: collab.session?.expiresAt ?? 0,
                   status: collab.status,
+                  hostAway: collab.hostAway,
                 }
               : null
           }
           onStart={startSession}
           onEnd={endSession}
+          onInvite={addInvite}
+          onRevoke={removeInvite}
           onClose={() => setPanel('none')}
         />
       )}

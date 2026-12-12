@@ -19,6 +19,12 @@ export type LiveSession = {
   url: string
 }
 
+export type LiveInvite = {
+  name: string
+  seat: string
+  createdAt: number
+}
+
 export type JoinTicket = {
   ticket: string
   peerId: string
@@ -78,6 +84,7 @@ export async function joinLiveSession(
   token: string,
   name: string,
   existing?: KeyPairJwk,
+  extra?: { seat?: string; claimId?: string },
 ): Promise<JoinTicket> {
   // The host reuses its saved key so the session object knows it; a guest
   // makes a throwaway key that dies with the tab.
@@ -86,12 +93,101 @@ export async function joinLiveSession(
   const response = await fetch(`/api/sessions/${encodeURIComponent(token)}/join`, {
     method: 'POST',
     headers: jsonHeaders,
-    body: JSON.stringify({ pubkey: publicKeyText(keyPair.publicKey), name, peerId }),
+    body: JSON.stringify({
+      pubkey: publicKeyText(keyPair.publicKey),
+      name,
+      peerId,
+      seatToken: extra?.seat,
+      claimId: extra?.claimId,
+    }),
   })
   if (!response.ok) throw new SessionRefused(await readError(response), response.status)
   const data = (await response.json()) as Omit<JoinTicket, 'keyPair'>
   sessionStorage.setItem(peerKey(token), data.peerId)
   return { ...data, keyPair }
+}
+
+/** The link a named guest opens. The seat token is the invite. */
+export function inviteUrl(token: string, seat: string): string {
+  return `${location.origin}/l/${token}?k=${encodeURIComponent(seat)}`
+}
+
+/**
+ * One browser per invite. The claim id rests in localStorage, so the same
+ * browser may reload or reopen the link, and another browser may not.
+ */
+export function claimFor(seat: string): string {
+  const key = `inkflow.collab.claim.${seat}`
+  try {
+    const saved = localStorage.getItem(key)
+    if (saved) return saved
+    const fresh = randomId(16)
+    localStorage.setItem(key, fresh)
+    return fresh
+  } catch {
+    return randomId(16)
+  }
+}
+
+/** Ask the session for a new named invite; only the host can. */
+export async function createInvite(
+  token: string,
+  keyPair: KeyPairJwk,
+  name: string,
+): Promise<LiveInvite> {
+  const data = JSON.stringify({ name: name.trim().slice(0, 40) || 'Guest', nonce: randomId(16) })
+  const sig = await signText(keyPair, data)
+  const response = await fetch(`/api/sessions/${encodeURIComponent(token)}/link-create`, {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({ data, sig }),
+  })
+  if (!response.ok) throw new SessionRefused(await readError(response), response.status)
+  const out = (await response.json()) as { seatToken: string; name: string }
+  const invite: LiveInvite = { name: out.name, seat: out.seatToken, createdAt: Date.now() }
+  saveInvites(token, [...invitesFor(token).filter((row) => row.seat !== invite.seat), invite])
+  return invite
+}
+
+export async function revokeInvite(
+  token: string,
+  keyPair: KeyPairJwk,
+  seat: string,
+): Promise<void> {
+  const data = JSON.stringify({ seatToken: seat, nonce: randomId(16) })
+  const sig = await signText(keyPair, data)
+  const response = await fetch(`/api/sessions/${encodeURIComponent(token)}/link-revoke`, {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({ data, sig }),
+  })
+  if (!response.ok) throw new SessionRefused(await readError(response), response.status)
+  saveInvites(token, invitesFor(token).filter((row) => row.seat !== seat))
+}
+
+// The host keeps its invite list in this browser: the tokens are only here.
+function invitesKey(token: string): string {
+  return `inkflow.collab.invites.${token}`
+}
+
+export function invitesFor(token: string): LiveInvite[] {
+  try {
+    const raw = localStorage.getItem(invitesKey(token))
+    const list = raw ? (JSON.parse(raw) as LiveInvite[]) : []
+    return Array.isArray(list)
+      ? list.filter((row) => typeof row?.seat === 'string' && typeof row?.name === 'string')
+      : []
+  } catch {
+    return []
+  }
+}
+
+export function saveInvites(token: string, list: LiveInvite[]): void {
+  try {
+    localStorage.setItem(invitesKey(token), JSON.stringify(list))
+  } catch {
+    /* storage can be off */
+  }
 }
 
 export async function endLiveSession(token: string, keyPair: KeyPairJwk, reason = 'host'): Promise<void> {

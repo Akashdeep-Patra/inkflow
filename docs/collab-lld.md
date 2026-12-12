@@ -25,6 +25,9 @@ Files:
 - `src/client/collab/collab.ts` — the state machine
 - `src/client/collab/ops.ts` — diff and apply
 - `src/client/collab/useCollab.ts` — the React hook the editor uses
+- `src/client/collab/avatar.ts` — the generated name mark (initials, tone, doodle)
+- `src/client/components/PresenceBar.tsx` — the floating people bar
+- `src/routes/l/$token.tsx` — the named guest link page
 
 ## 2. Durable Object state
 
@@ -33,12 +36,13 @@ Files:
 | `session` | `{ id, tokenHash, sceneId, permission, hostPublicKey, hostKeyHash, createdAt, expiresAt, endedAt, endReason, epoch }` | `tokenHash` is SHA-256 of the link token, so the token never rests. |
 | `snapshot` | `{ elements, appState }` | At most 4 MB. Replaced by the host every 5 s. |
 | `seq` | number | Highest op number the host sent. |
+| `seats` | `Record<linkHash, { name, claimId, claimedAt, createdAt }>` | One row per named invite. `linkHash` is SHA-256 of the seat token. Cleared when the session ends. |
 
 Memory only (lost on a restart, rebuilt by reconnects): `peers`, `tickets`, `rates`.
 A ticket lives 2 minutes and is deleted when its socket opens.
 
 The alarm runs every 60 s and at `expiresAt`. It drops peers idle for 45 s and ends the
-session at its time limit. The host socket closing ends the session at once.
+session at its time limit. The host socket closing starts the 12 s grace (section 8).
 
 ## 3. Routes
 
@@ -46,7 +50,9 @@ session at its time limit. The host socket closing ends the session at once.
 | --- | --- | --- |
 | `POST /api/sessions` | `{ sceneId, permission, hostPublicKey, content, ttlMinutes }` | 201 `{ token, session }`, 409 if a session is live |
 | `GET /api/sessions/:token` | — | `{ live, permission, sceneId, expiresAt, peers }` |
-| `POST /api/sessions/:token/join` | `{ pubkey, name, peerId? }` | `{ ticket, peerId, permission, epoch, seq, snapshot }`, 410 when over |
+| `POST /api/sessions/:token/join` | `{ pubkey, name, peerId?, seatToken?, claimId? }` | `{ ticket, peerId, permission, epoch, seq, snapshot }`, 410 when over, 409 `link-claimed` |
+| `POST /api/sessions/:token/link-create` | `{ data, sig }`, `data = { name, nonce }` | 201 `{ seatToken, name }`, 403 if not the host |
+| `POST /api/sessions/:token/link-revoke` | `{ data, sig }`, `data = { seatToken, nonce }` | 200, 403 if not the host |
 | `GET /api/sessions/:token/socket` | query `ticket, peer, pubkey` | 101 upgrade, 401 expired ticket, 410 ended |
 | `POST /api/sessions/:token/snapshot` | `{ data, sig }` | 200, 403 if the signature is not the host's |
 | `POST /api/sessions/:token/end` | `{ nonce, sig }` | 200, 403 if the signature is not the host's |
@@ -65,7 +71,7 @@ Client to object:
 { t: 'relay', to: peerId, data: unknown }      // a fallback when a channel is not open
 { t: 'intent', ops: CollabOp[] }                // guest change, goes to the host
 { t: 'op', seq, epoch, ops }                    // host only
-{ t: 'cur', x, y }
+{ t: 'cur', x, y, tool }                       // tool is what the peer is doing
 { t: 'leave' }
 ```
 
@@ -80,7 +86,7 @@ Object to client:
 { t: 'relay', from, data }
 { t: 'op', seq, epoch, from, ops }
 { t: 'intent', from, ops }
-{ t: 'cur', from, name, x, y }
+{ t: 'cur', from, name, x, y, tool }
 { t: 'session-end', reason }
 ```
 
@@ -127,13 +133,46 @@ host ── hub A ── leaves 1-6
   sends a `full` op to each peer it sees for the first time (`peer-join` or `tree`).
   This also repairs a guest that joined while the host was away.
 
+## 6b. Named invites
+
+The host adds each person by name in the share dialog. For each one the object makes a
+random seat token, keeps only its hash, and the browser shows the link
+`/l/<sessionToken>?k=<seatToken>`.
+
+- The first browser to open the invite claims it: it sends a random `claimId` kept in
+  `localStorage`, and the object stores it. A different browser that opens the same link
+  gets `409 link-claimed` and the page says "This invite link is already open in another
+  browser." The link is the truth for one browser.
+- The same browser may reload or open the link in another tab: it sends the same
+  `claimId`.
+- The name in the invite is the peer name. A guest cannot change it.
+- The host can remove an invite. The object deletes the seat, drops that peer, and the
+  link stops working.
+- The invite hashes live in `seats` and go away when the session ends. The host's copy of
+  the invite list is `localStorage['inkflow.collab.invites.<token>']`. It holds the seat
+  tokens, so it never leaves that browser.
+
+## 6c. Presence
+
+- `avatar.ts` gives each peer a stable mark from its `peerId`: two initials, one of the
+  five theme tones (`--accent`, `--info`, `--success`, `--warning`, `--danger`) and one
+  of three doodles. Both browsers compute the same mark, so a cursor and its avatar
+  always match.
+- The presence bar sits below the header, on the right, and clears the properties panel.
+  It shows the count, up to three marks, and a "+N" mark. A click opens the full list with
+  each person's activity and role.
+- Activity comes from the `tool` field of each cursor message: "Drawing a box",
+  "Selecting", "Typing" and so on. A peer with no cursor for 4 s shows "Away".
+- Cursors are drawn as a coloured arrow with a pill: the mark, the name and the activity.
+
 ## 7. Access rule
 
 1. `POST /api/sessions` takes the host public key and the first snapshot. The host key
    lives in IndexedDB (`collab` store) under the workspace, so only that browser can be
    the host of its own session.
-2. The guest opens `/s/<token>`. `POST join` gives a ticket, a `peerId` in
-   `sessionStorage` and a throwaway key.
+2. The guest opens `/l/<token>?k=<seatToken>`. `POST join` checks the seat first, then
+   gives a ticket, a `peerId` in `sessionStorage` and a throwaway key. `/s/<token>` still
+   opens a session without a seat, but the app never shows that link.
 3. `welcome` carries the snapshot. The guest editor never writes IndexedDB: the editor's
    `persist()` returns early in link mode, and there is no other write path.
 4. End: the host button, 3 minutes without the host, or 60 minutes. The object sends

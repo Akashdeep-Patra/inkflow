@@ -10,6 +10,7 @@ import {
   type CollabStatus,
 } from './collab'
 import { diffElements, type CollabOp } from './ops'
+import { claimFor } from './session'
 import type { KeyPairJwk } from './keys'
 
 export type LiveStatus = CollabStatus | 'idle'
@@ -60,7 +61,7 @@ export function useCollab(options: {
   }, [])
 
   const start = useCallback(
-    (token: string, keyPair?: KeyPairJwk) => {
+    (token: string, keyPair?: KeyPairJwk, seat?: string) => {
       stop()
       shadowRef.current = optionsRef.current.getElements()
       setState({ ...EMPTY, status: 'connecting', token })
@@ -68,6 +69,8 @@ export function useCollab(options: {
         token,
         name: optionsRef.current.name,
         keyPair,
+        seat,
+        claimId: seat ? claimFor(seat) : undefined,
         getContent: () => optionsRef.current.getContent(),
         onRemoteOps: (ops) => {
           const next = optionsRef.current.onRemoteOps(ops)
@@ -118,8 +121,8 @@ export function useCollab(options: {
     handle.sendLocalOps(ops)
   }, [])
 
-  const setCursor = useCallback((x: number, y: number) => {
-    handleRef.current?.setCursor(x, y)
+  const setCursor = useCallback((x: number, y: number, tool?: string) => {
+    handleRef.current?.setCursor(x, y, tool)
   }, [])
 
   const end = useCallback(async () => {

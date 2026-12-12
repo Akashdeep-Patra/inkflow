@@ -17,6 +17,7 @@ import { Route as ShellOthersRouteImport } from './routes/_shell/others'
 import { Route as ShellSettingsRouteImport } from './routes/_shell/settings'
 import { Route as ShellShapesRouteImport } from './routes/_shell/shapes'
 import { Route as ShellTeamRouteImport } from './routes/_shell/team'
+import { Route as LTokenRouteImport } from './routes/l/$token'
 import { Route as STokenRouteImport } from './routes/s/$token'
 import { Route as SceneSceneIdRouteImport } from './routes/scene/$sceneId'
 import { Route as ShellCollectionsIdRouteImport } from './routes/_shell/collections/$id'
@@ -60,6 +61,11 @@ const ShellTeamRoute = ShellTeamRouteImport.update({
   path: '/team',
   getParentRoute: () => ShellRoute,
 } as any)
+const LTokenRoute = LTokenRouteImport.update({
+  id: '/l/$token',
+  path: '/l/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const STokenRoute = STokenRouteImport.update({
   id: '/s/$token',
   path: '/s/$token',
@@ -84,6 +90,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof ShellSettingsRoute
   '/shapes': typeof ShellShapesRoute
   '/team': typeof ShellTeamRoute
+  '/l/$token': typeof LTokenRoute
   '/s/$token': typeof STokenRoute
   '/scene/$sceneId': typeof SceneSceneIdRoute
   '/collections/$id': typeof ShellCollectionsIdRoute
@@ -95,6 +102,7 @@ export interface FileRoutesByTo {
   '/settings': typeof ShellSettingsRoute
   '/shapes': typeof ShellShapesRoute
   '/team': typeof ShellTeamRoute
+  '/l/$token': typeof LTokenRoute
   '/s/$token': typeof STokenRoute
   '/scene/$sceneId': typeof SceneSceneIdRoute
   '/': typeof ShellIndexRoute
@@ -109,6 +117,7 @@ export interface FileRoutesById {
   '/_shell/settings': typeof ShellSettingsRoute
   '/_shell/shapes': typeof ShellShapesRoute
   '/_shell/team': typeof ShellTeamRoute
+  '/l/$token': typeof LTokenRoute
   '/s/$token': typeof STokenRoute
   '/scene/$sceneId': typeof SceneSceneIdRoute
   '/_shell/': typeof ShellIndexRoute
@@ -124,6 +133,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/shapes'
     | '/team'
+    | '/l/$token'
     | '/s/$token'
     | '/scene/$sceneId'
     | '/collections/$id'
@@ -135,6 +145,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/shapes'
     | '/team'
+    | '/l/$token'
     | '/s/$token'
     | '/scene/$sceneId'
     | '/'
@@ -148,6 +159,7 @@ export interface FileRouteTypes {
     | '/_shell/settings'
     | '/_shell/shapes'
     | '/_shell/team'
+    | '/l/$token'
     | '/s/$token'
     | '/scene/$sceneId'
     | '/_shell/'
@@ -156,6 +168,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   ShellRoute: typeof ShellRouteWithChildren
+  LTokenRoute: typeof LTokenRoute
   STokenRoute: typeof STokenRoute
   SceneSceneIdRoute: typeof SceneSceneIdRoute
 }
@@ -218,6 +231,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellTeamRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/l/$token': {
+      id: '/l/$token'
+      path: '/l/$token'
+      fullPath: '/l/$token'
+      preLoaderRoute: typeof LTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/s/$token': {
       id: '/s/$token'
       path: '/s/$token'
@@ -268,6 +288,7 @@ const ShellRouteWithChildren = ShellRoute._addFileChildren(ShellRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   ShellRoute: ShellRouteWithChildren,
+  LTokenRoute: LTokenRoute,
   STokenRoute: STokenRoute,
   SceneSceneIdRoute: SceneSceneIdRoute,
 }

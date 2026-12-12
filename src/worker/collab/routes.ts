@@ -82,6 +82,30 @@ export function collabRoutes() {
     return c.json({ token, ...(data as object) }, 201)
   })
 
+  app.post('/api/sessions/:token/link-create', async (c) => {
+    if (!sameOrigin(c.req.raw, c.env))
+      return c.json({ error: 'Cross-origin request refused.' }, 403)
+    const body = (await c.req.json().catch(() => null)) as { data?: string; sig?: string } | null
+    if (!body?.data || !body.sig) return c.json({ error: 'A signed invite is required.' }, 400)
+    const id = await sha256Hex(c.req.param('token'))
+    const namespace = stub(c.env, id)
+    if (!namespace) return unavailable()
+    const response = await call(namespace, '/link-create', body)
+    return new Response(response.body, { status: response.status, headers: response.headers })
+  })
+
+  app.post('/api/sessions/:token/link-revoke', async (c) => {
+    if (!sameOrigin(c.req.raw, c.env))
+      return c.json({ error: 'Cross-origin request refused.' }, 403)
+    const body = (await c.req.json().catch(() => null)) as { data?: string; sig?: string } | null
+    if (!body?.data || !body.sig) return c.json({ error: 'A signed invite is required.' }, 400)
+    const id = await sha256Hex(c.req.param('token'))
+    const namespace = stub(c.env, id)
+    if (!namespace) return unavailable()
+    const response = await call(namespace, '/link-revoke', body)
+    return new Response(response.body, { status: response.status, headers: response.headers })
+  })
+
   app.get('/api/sessions/:token', async (c) => {
     const id = await sha256Hex(c.req.param('token'))
     const namespace = stub(c.env, id)
@@ -96,6 +120,8 @@ export function collabRoutes() {
       pubkey?: string
       name?: string
       peerId?: string
+      seatToken?: string
+      claimId?: string
     } | null
     if (!body?.pubkey) return c.json({ error: 'A peer key is required.' }, 400)
     const id = await sha256Hex(c.req.param('token'))
@@ -106,6 +132,8 @@ export function collabRoutes() {
       pubkey: body.pubkey,
       name: body.name,
       peerId: body.peerId,
+      seatToken: body.seatToken,
+      claimId: body.claimId,
     })
     return new Response(response.body, { status: response.status, headers: response.headers })
   })

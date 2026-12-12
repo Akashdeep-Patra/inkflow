@@ -14,6 +14,8 @@ type Peer = {
   name: string
   role: CollabRole
   pubkey: string
+  /** Set when the peer came in through a named invite link. */
+  seat?: string
   joinedAt: number
   lastSeen: number
   rtt: number
@@ -34,7 +36,15 @@ type SessionRow = {
   epoch: number
 }
 
-type Ticket = { exp: number; pubkey: string; peerId: string }
+type Ticket = { exp: number; pubkey: string; peerId: string; name?: string; seat?: string }
+
+/** One named invite. A link is claimed by the first browser that opens it. */
+type Seat = {
+  name: string
+  claimId: string | null
+  claimedAt: number | null
+  createdAt: number
+}
 
 const MAX_MESSAGE = 32 * 1024
 const MAX_RATE = 30
@@ -58,6 +68,7 @@ export class CollabSession implements DurableObject {
   private session: SessionRow | null = null
   private peers = new Map<string, Peer>()
   private tickets = new Map<string, Ticket>()
+  private seats: Record<string, Seat> = {}
   private snapshot: SceneContent | null = null
   private seq = 0
   private lastParents = ''
@@ -70,6 +81,7 @@ export class CollabSession implements DurableObject {
       this.session = (await state.storage.get<SessionRow>('session')) ?? null
       this.snapshot = (await state.storage.get<SceneContent>('snapshot')) ?? null
       this.seq = (await state.storage.get<number>('seq')) ?? 0
+      this.seats = (await state.storage.get<Record<string, Seat>>('seats')) ?? {}
       if (this.session && !this.session.endedAt) await this.armAlarm()
     })
   }
@@ -80,6 +92,8 @@ export class CollabSession implements DurableObject {
     const url = new URL(request.url)
     if (url.pathname.endsWith('/create')) return this.create(request)
     if (url.pathname.endsWith('/join')) return this.join(request)
+    if (url.pathname.endsWith('/link-create')) return this.createLink(request)
+    if (url.pathname.endsWith('/link-revoke')) return this.revokeLink(request)
     if (url.pathname.endsWith('/info')) return this.info()
     if (url.pathname.endsWith('/snapshot')) return this.saveSnapshot(request)
     if (url.pathname.endsWith('/end')) return this.end(request)
@@ -131,12 +145,68 @@ export class CollabSession implements DurableObject {
     })
   }
 
+  /** The host names a person; the object makes the one-browser link. */
+  private async createLink(request: Request): Promise<Response> {
+    const body = (await request.json().catch(() => null)) as { data?: string; sig?: string } | null
+    if (!this.session || this.session.endedAt)
+      return json({ error: 'This session has ended.' }, 410)
+    if (!body?.data || !body.sig) return json({ error: 'A signed invite is required.' }, 400)
+    if (!(await verifySignature(this.session.hostPublicKey, body.data, body.sig)))
+      return json({ error: 'Only the host can invite people.' }, 403)
+    let name = 'Guest'
+    try {
+      const parsed = JSON.parse(body.data) as { name?: string }
+      name = String(parsed.name ?? '').trim().slice(0, 40) || 'Guest'
+    } catch {
+      return json({ error: 'Invalid invite.' }, 400)
+    }
+    if (Object.keys(this.seats).length >= 40)
+      return json({ error: 'This session has the most invites it can hold.' }, 429)
+    const seatToken = randomHex(24)
+    this.seats[await sha256Hex(seatToken)] = {
+      name,
+      claimId: null,
+      claimedAt: null,
+      createdAt: Date.now(),
+    }
+    await this.state.storage.put('seats', this.seats)
+    return json({ seatToken, name }, 201)
+  }
+
+  /** Take an invite back: the link stops working and any peer drops out. */
+  private async revokeLink(request: Request): Promise<Response> {
+    const body = (await request.json().catch(() => null)) as
+      | { data?: string; sig?: string }
+      | null
+    if (!this.session || this.session.endedAt)
+      return json({ error: 'This session has ended.' }, 410)
+    if (!body?.data || !body.sig) return json({ error: 'A signed invite is required.' }, 400)
+    if (!(await verifySignature(this.session.hostPublicKey, body.data, body.sig)))
+      return json({ error: 'Only the host can remove an invite.' }, 403)
+    let seatToken = ''
+    try {
+      seatToken = String((JSON.parse(body.data) as { seatToken?: string }).seatToken ?? '')
+    } catch {
+      return json({ error: 'Invalid invite.' }, 400)
+    }
+    if (!seatToken) return json({ error: 'An invite is required.' }, 400)
+    const hash = await sha256Hex(seatToken)
+    delete this.seats[hash]
+    await this.state.storage.put('seats', this.seats)
+    for (const peer of [...this.peers.values()]) {
+      if (peer.seat === hash) void this.drop(peer.peerId, 'invite removed')
+    }
+    return json({ ok: true })
+  }
+
   private async join(request: Request): Promise<Response> {
     const body = (await request.json().catch(() => null)) as {
       tokenHash?: string
       pubkey?: string
       name?: string
       peerId?: string
+      seatToken?: string
+      claimId?: string
     } | null
     const refusal = this.refuse(body?.tokenHash)
     if (refusal) return refusal
@@ -148,12 +218,35 @@ export class CollabSession implements DurableObject {
         { error: 'This scene is already live in another tab.', code: 'host-busy' },
         409,
       )
+    // A named invite is the truth for one browser: the first browser to open
+    // it claims it, and every other browser is refused.
+    let seatHash = ''
+    let seatName = ''
+    if (body.seatToken) {
+      seatHash = await sha256Hex(body.seatToken)
+      const seat = this.seats[seatHash]
+      if (!seat) return json({ error: 'This invite link is not valid any more.' }, 404)
+      const claimId = String(body.claimId ?? '').slice(0, 64)
+      if (seat.claimId && seat.claimId !== claimId)
+        return json(
+          { error: 'This invite link is already open in another browser.', code: 'link-claimed' },
+          409,
+        )
+      if (!seat.claimId) {
+        seat.claimId = claimId || crypto.randomUUID()
+        seat.claimedAt = Date.now()
+        await this.state.storage.put('seats', this.seats)
+      }
+      seatName = seat.name
+    }
     const peerId = body.peerId?.slice(0, 64) || crypto.randomUUID()
     const ticket = crypto.randomUUID() + crypto.randomUUID()
     this.tickets.set(ticket, {
       exp: Date.now() + TICKET_TTL,
       pubkey: body.pubkey,
       peerId,
+      name: seatName || body.name,
+      seat: seatHash || undefined,
     })
     return json({
       ticket,
@@ -165,7 +258,7 @@ export class CollabSession implements DurableObject {
       epoch: this.session!.epoch,
       seq: this.seq,
       snapshot: this.snapshot,
-      name: (body.name || 'Guest').slice(0, 40),
+      name: (seatName || body.name || 'Guest').slice(0, 40),
     })
   }
 
@@ -237,11 +330,13 @@ export class CollabSession implements DurableObject {
       : this.session?.permission === 'view'
         ? 'viewer'
         : 'leaf'
+    const fallbackName = role === 'host' ? 'Host' : role === 'viewer' ? 'Viewer' : 'Guest'
     const peer: Peer = {
       peerId,
-      name: isHost ? 'Host' : this.session?.permission === 'view' ? 'Viewer' : 'Guest',
+      name: (record.name || fallbackName).slice(0, 40),
       role,
       pubkey,
+      seat: record.seat,
       joinedAt: Date.now(),
       lastSeen: Date.now(),
       rtt: 0,
@@ -353,6 +448,7 @@ export class CollabSession implements DurableObject {
             name: peer.name,
             x: Number(msg.x) || 0,
             y: Number(msg.y) || 0,
+            tool: String(msg.tool ?? '').slice(0, 20),
           },
           peer.peerId,
         )
@@ -540,6 +636,8 @@ export class CollabSession implements DurableObject {
     }
     this.peers.clear()
     this.snapshot = null
+    this.seats = {}
+    await this.state.storage.put('seats', this.seats)
     await this.state.storage.setAlarm(Date.now() + 30 * 60 * 1000)
   }
 
@@ -575,6 +673,11 @@ function base64UrlToBytes(text: string): Uint8Array {
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
   return bytes
+}
+
+function randomHex(bytes: number): string {
+  const data = crypto.getRandomValues(new Uint8Array(bytes))
+  return [...data].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 /** SHA-256 of the key text, hex. The route stores the same value. */
