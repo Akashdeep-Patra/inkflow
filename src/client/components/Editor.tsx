@@ -478,6 +478,10 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
   titleRef.current = title
 
   const canEdit = !readOnly
+  /** A guest in a live session never gets a copy: no export, no share, no
+      library save, no clipboard picture. The scene lives in this tab only. */
+  const guestSession = Boolean(token)
+  const guestBlocked: EditorActionId[] = ['export', 'exportJson', 'copyImage', 'copyJson', 'share', 'saveLibrary']
 
   const activateTool = useCallback((id: Tool) => {
     setTool(id)
@@ -2078,7 +2082,9 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     back: { id: 'back', label: 'Back to dashboard', hint: 'Leave the editor', keywords: 'back exit dashboard home close', icon: 'arrowLeft', group: 'Scene', action: () => exitEditor() },
   }
 
-  const actionCommands: Command[] = Object.values(actions).map((entry) => ({
+  const actionCommands: Command[] = Object.values(actions)
+    .filter((entry) => !guestSession || !guestBlocked.includes(entry.id))
+    .map((entry) => ({
     id: `action-${entry.id}`,
     label: entry.label,
     hint: entry.hint,
@@ -2089,7 +2095,13 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
     action: entry.action,
   }))
 
-  const runAction = (id: EditorActionId) => actions[id].action()
+  const runAction = (id: EditorActionId) => {
+    if (guestSession && guestBlocked.includes(id)) {
+      flashError('A guest cannot download or share this scene. Ask the host.')
+      return
+    }
+    actions[id].action()
+  }
 
   // Canvas background adapts to the active theme; light swatches become dark in dark mode.
   const canvasBg =
@@ -2360,7 +2372,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               </Tooltip>
             </>
           )}
-          {!readOnly && (
+          {!readOnly && !guestSession && (
             <Tooltip label="Share scene" side="bottom">
               <button className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-accent text-white shadow-sm transition-colors hover:bg-accent-strong disabled:pointer-events-none disabled:opacity-50" onClick={() => runAction('share')} title="Share scene" aria-label="Share scene">
                 <Share2 size={18} />
@@ -2774,18 +2786,20 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
               <button onClick={() => { deleteSelected(); setContextMenu(null) }} disabled={!selected.length}>
                 <Icon name="trash" /> Delete
               </button>
-              <button
-                onClick={() => {
-                  if (!selected.length) return
-                  const text = selectedElements.map((el) => el.text).filter(Boolean).join('\n')
-                  void navigator.clipboard?.writeText(text)
-                  setContextMenu(null)
-                  flashSuccess('Copied text.')
-                }}
-                disabled={!selected.length}
-              >
-                <Icon name="copy" /> Copy text
-              </button>
+              {!guestSession && (
+                <button
+                  onClick={() => {
+                    if (!selected.length) return
+                    const text = selectedElements.map((el) => el.text).filter(Boolean).join('\n')
+                    void navigator.clipboard?.writeText(text)
+                    setContextMenu(null)
+                    flashSuccess('Copied text.')
+                  }}
+                  disabled={!selected.length}
+                >
+                  <Icon name="copy" /> Copy text
+                </button>
+              )}
               <hr />
               <button onClick={() => { applyTemplate('flow'); setContextMenu(null) }}>
                 <Icon name="plus" /> Insert flow template
@@ -2795,7 +2809,10 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
 
           {readOnly && (
             <div className="pointer-events-none absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-[7px] rounded-full border border-line bg-paper px-3.5 py-1.5 text-xs text-muted shadow-[0_8px_20px_-12px_rgba(0,0,0,0.3)]">
-              <Icon name="lock" /> You are viewing a shared scene. Scroll to move, pinch to zoom.
+              <Icon name="lock" />{' '}
+              {guestSession
+                ? 'Live session. Nothing is saved in this browser, and export is off.'
+                : 'You are viewing a shared scene. Scroll to move, pinch to zoom.'}
             </div>
           )}
         </div>
@@ -3134,6 +3151,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                     <div><strong>{Math.round(view.zoom * 100)}%</strong><span>zoom</span></div>
                   </div>
                 </div>
+                {!guestSession && (
                 <div className="flex flex-col gap-[7px] border-b border-line py-[9px] last:border-b-0 [&_input[type=range]]:w-full [&_input[type=range]]:accent-accent">
                   <span className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">Export</span>
                   <div className="flex flex-col gap-2">
@@ -3143,6 +3161,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
                     <button type="button" className="inline-flex h-9 w-full shrink-0 items-center justify-start gap-2 rounded-md px-3 text-[13px] whitespace-nowrap text-foreground transition-colors hover:bg-hover" onClick={() => exportJson(elements, style as unknown as Record<string, unknown>)}><Icon name="code" size={16} /> Save to file</button>
                   </div>
                 </div>
+                )}
               </div>
             )}
           </aside>
@@ -3278,7 +3297,7 @@ export function Editor({ sceneId, session, workspace, token, onExit, onSceneChan
           onClose={() => setPanel('none')}
         />
       )}
-      <Modal open={panel === 'export'} onClose={() => setPanel('none')} title="Export">
+      <Modal open={panel === 'export' && !guestSession} onClose={() => setPanel('none')} title="Export">
             <h2>Export</h2>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-[9px] [&_button]:flex [&_button]:flex-col [&_button]:gap-[3px] [&_button]:rounded-[11px] [&_button]:border [&_button]:border-line [&_button]:p-[13px] [&_button]:text-left hover:[&_button]:border-accent hover:[&_button]:bg-surface [&_button_strong]:text-[13px] [&_button_span]:text-[11px] [&_button_span]:text-muted">
               <button onClick={() => void exportPng(elements, style.viewBackgroundColor, 1)}><Icon name="image" /><strong>PNG (1x)</strong><span>Small image</span></button>

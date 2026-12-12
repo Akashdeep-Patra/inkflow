@@ -130,6 +130,11 @@ host ── hub A ── leaves 1-6
    `session-end`, closes every socket and clears the snapshot. A later join gets 410.
 5. The guest client clears the elements, clears the cursors and shows "This session has
    ended". A reload asks again and gets 410.
+6. A guest has no copy path in the app. The share button, the Export card, the export
+   dialog, the menu, the command palette entries and the right-click text copy are off,
+   and `runAction` refuses `export`, `exportJson`, `copyImage`, `copyJson`, `share` and
+   `saveLibrary` with a message. A guest can still take a screenshot with their own
+   system tools; no web app can stop that.
 
 Verified: a guest browser had 0 scenes in IndexedDB after a session, while the host had
 the scene with the guest's shape in it.
