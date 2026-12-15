@@ -1,8 +1,6 @@
 <div align="center">
 
-<img src="public/icons/icon-1024.png" width="120" alt="Inkflow logo" />
-
-# Inkflow
+<img src="docs/brand/banner.png" width="100%" alt="Inkflow — think with a pen" />
 
 **A local-first, hand-drawn whiteboard that lives in your browser.**
 
@@ -58,6 +56,9 @@ Sketch ideas, plan with your team and share a live link. Your drawings stay on y
 - PDF slides from frames
 
 **🗂 Your workspace**
+
+<img src="docs/screenshots/dashboard.png" alt="The Inkflow dashboard with two scenes" width="100%" />
+
 - Dashboard with live thumbnails, search and favorites
 - Collections to keep scenes tidy
 - Starter shape library

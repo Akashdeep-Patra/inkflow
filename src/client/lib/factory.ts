@@ -120,9 +120,9 @@ export function templateWelcome(): SceneElement[] {
   const subtitle = newElement('text', {
     x: 60,
     y: 120,
-    width: 520,
+    width: 560,
     height: 60,
-    text: 'Draw, sketch and plan with your team. Everything saves to the cloud.',
+    text: 'Draw, sketch and plan with your team. Everything stays on this device.',
     fontSize: 18,
     textAlign: 'left',
   })
