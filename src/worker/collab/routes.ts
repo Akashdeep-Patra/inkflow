@@ -29,8 +29,7 @@ function sameOrigin(request: Request, env: Env): boolean {
 
 export function collabRoutes() {
   const app = new Hono<{ Bindings: Env }>()
-  // Local dev and a Cloudflare account have a session object. The hosted
-  // site does not, so it uses the D1 + realtime room path instead.
+  // Every call needs the session object. Without it there is no live session.
 
   const stub = (env: Env, id: string) =>
     env.SESSIONS ? env.SESSIONS.get(env.SESSIONS.idFromName(id)) : null
@@ -160,6 +159,24 @@ export function collabRoutes() {
     const namespace = stub(c.env, id)
     if (!namespace) return unavailable()
     const response = await call(namespace, '/end', body ?? {})
+    return new Response(response.body, { status: response.status, headers: response.headers })
+  })
+
+  app.post('/api/sessions/:token/handover', async (c) => {
+    if (!sameOrigin(c.req.raw, c.env))
+      return c.json({ error: 'Cross-origin request refused.' }, 403)
+    const body = (await c.req.json().catch(() => null)) as {
+      peerId?: string
+      pubkey?: string
+      nonce?: string
+      sig?: string
+    } | null
+    if (!body?.peerId || !body.pubkey || !body.nonce || !body.sig)
+      return c.json({ error: 'A signed request is required.' }, 400)
+    const id = await sha256Hex(c.req.param('token'))
+    const namespace = stub(c.env, id)
+    if (!namespace) return unavailable()
+    const response = await call(namespace, '/handover', body)
     return new Response(response.body, { status: response.status, headers: response.headers })
   })
 

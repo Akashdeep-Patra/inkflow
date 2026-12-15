@@ -572,7 +572,13 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
       }
     },
   })
-  const { start: startCollab, end: endCollab, notify: notifyCollab, setCursor: sendCursor } = collab
+  const {
+    start: startCollab,
+    end: endCollab,
+    notify: notifyCollab,
+    setCursor: sendCursor,
+    takeHost,
+  } = collab
 
   // ---- load ---------------------------------------------------------------
   useEffect(() => {
@@ -650,6 +656,13 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
     loadedRef.current = true
     setStatus('saved')
   }, [collab.hostAway, collab.session, token])
+
+  // A guest that takes the host seat signs with its own key from then on.
+  useEffect(() => {
+    if (collab.session?.role === 'host' && collab.session.keyPair) {
+      hostKeyRef.current = collab.session.keyPair
+    }
+  }, [collab.session])
 
   // Send local changes into the session. Remote changes move the shadow
   // first, so they are never echoed back as a new edit.
@@ -729,6 +742,11 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
     forgetHostSession(sceneId)
     setSessionEnded(false)
   }, [endCollab, sceneId])
+
+  const takeOver = useCallback(async () => {
+    await takeHost()
+    flashSuccess('You are the host now.')
+  }, [takeHost, flashSuccess])
 
   // ---- autosave -----------------------------------------------------------
   const persist = useCallback(
@@ -3397,6 +3415,7 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
           onEnd={endSession}
           onInvite={addInvite}
           onRevoke={removeInvite}
+          onTakeOver={takeOver}
           onClose={() => setPanel('none')}
         />
       )}

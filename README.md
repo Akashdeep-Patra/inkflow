@@ -188,10 +188,10 @@ public/             icons and manifest
 
 ## Known limits
 
-- Live sessions have no host handover. If the host never comes back, the room waits until the time limit.
+- A guest can take over the host seat after the host is away for 10 seconds. There is no way to hand the seat over on purpose while the host is still here.
 - One host writer per session. A second host tab is refused.
 - A relay fallback is used when a direct connection fails. A TURN server is not set up.
-- The host seat is kept per tab. Closing the tab or quitting the browser loses it.
+- The host seat is kept per tab. Closing the tab or quitting the browser loses it. A guest that took over keeps the seat in that tab until it closes.
 - No account sync between devices yet. Use backup and restore to move scenes.
 
 ## Contributing

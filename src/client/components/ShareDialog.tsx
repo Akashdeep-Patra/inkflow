@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogClose, DialogHeader } from './ui/dialog'
 import { Button } from './ui/button'
 import { IconButton } from './ui/icon-button'
@@ -37,6 +37,7 @@ export function ShareDialog({
   onEnd,
   onInvite,
   onRevoke,
+  onTakeOver,
   onClose,
 }: {
   sceneId: string
@@ -46,6 +47,7 @@ export function ShareDialog({
   onEnd: () => Promise<void>
   onInvite: (name: string) => Promise<void>
   onRevoke: (seat: string) => Promise<void>
+  onTakeOver: () => Promise<void>
   onClose: () => void
 }) {
   const [mode, setMode] = useState<'view' | 'edit'>('edit')
@@ -53,6 +55,19 @@ export function ShareDialog({
   const [error, setError] = useState('')
   const [name, setName] = useState('')
   const [copied, setCopied] = useState('')
+  // The object refuses a takeover for the first ten seconds, so the button
+  // counts down instead of failing in the guest's face.
+  const [wait, setWait] = useState(0)
+
+  useEffect(() => {
+    if (!live?.hostAway || live.role === 'host') {
+      setWait(0)
+      return
+    }
+    setWait(10)
+    const timer = window.setInterval(() => setWait((n) => (n <= 1 ? 0 : n - 1)), 1000)
+    return () => window.clearInterval(timer)
+  }, [live?.hostAway, live?.role])
 
   const guests = live?.peers.filter((peer) => peer.peerId !== live.selfId && peer.role !== 'host') ?? []
   const joinedNames = new Set(live?.peers.filter((peer) => peer.peerId !== live.selfId).map((peer) => peer.name))
@@ -209,7 +224,27 @@ export function ShareDialog({
                 </Button>
               </div>
             ) : (
-              <p className="text-muted text-xs">The host controls this session. It ends when they end it.</p>
+              <div className="flex flex-col gap-2">
+                {live.hostAway && live.permission === 'edit' ? (
+                  <div className="flex flex-col gap-1.5 rounded-[10px] border border-line p-2.5">
+                    <p className="m-0 text-[12px]">
+                      The host is away. You can take over this session and keep it going.
+                    </p>
+                    <Button
+                      type="button"
+                      disabled={busy || wait > 0}
+                      onClick={() => void run(onTakeOver)}
+                    >
+                      <Icon name="key" size={15} />
+                      {wait > 0 ? `Take over as host (${wait})` : 'Take over as host'}
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="text-muted text-xs">
+                    The host controls this session. It ends when they end it.
+                  </p>
+                )}
+              </div>
             )}
 
             <div className="border-t border-line pt-2">

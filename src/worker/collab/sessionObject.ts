@@ -60,10 +60,32 @@ const MAX_SNAPSHOT = 4 * 1024 * 1024
  */
 /** A guest that sends nothing for this long is dropped. */
 const PEER_IDLE = 2 * 60 * 1000
+/** A guest may take over only after the host has been away this long. */
+export const HANDOVER_WAIT = 10_000
 /** A host that sends nothing for this long counts as away. */
 const HOST_IDLE = 3 * 60 * 1000
 /** A host quiet for this long leaves its seat open for a new connection. */
 const HOST_STALE = 90_000
+
+/**
+ * Why a guest may not take the host seat, or null when it may. The rule is
+ * pure so the tests can check it without a room.
+ */
+export function handoverRefusal(input: {
+  live: boolean
+  permission: 'view' | 'edit'
+  role: CollabRole
+  hostPresent: boolean
+  awayMs: number | null
+}): string | null {
+  if (!input.live) return 'This session has ended.'
+  if (input.permission !== 'edit') return 'This session is view only.'
+  if (input.role === 'host') return 'You are already the host.'
+  if (input.role === 'viewer') return 'A viewer cannot take over.'
+  if (input.hostPresent || input.awayMs === null) return 'The host is still here.'
+  if (input.awayMs < HANDOVER_WAIT) return 'Wait a moment, then try again.'
+  return null
+}
 
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), {
@@ -92,7 +114,14 @@ export class CollabSession implements DurableObject {
       this.snapshot = (await state.storage.get<SceneContent>('snapshot')) ?? null
       this.seq = (await state.storage.get<number>('seq')) ?? 0
       this.seats = (await state.storage.get<Record<string, Seat>>('seats')) ?? {}
-      if (this.session && !this.session.endedAt) await this.armAlarm()
+      if (this.session && !this.session.endedAt) {
+        // A restarted object has no sockets, so the host is away. Keep the
+        // time it left, so the takeover wait survives hibernation.
+        const stored = await state.storage.get<number>('hostAwayAt')
+        this.hostAwayAt = stored ?? Date.now()
+        if (!stored) await state.storage.put('hostAwayAt', this.hostAwayAt)
+        await this.armAlarm()
+      }
     })
   }
 
@@ -107,6 +136,7 @@ export class CollabSession implements DurableObject {
     if (url.pathname.endsWith('/info')) return this.info()
     if (url.pathname.endsWith('/snapshot')) return this.saveSnapshot(request)
     if (url.pathname.endsWith('/end')) return this.end(request)
+    if (url.pathname.endsWith('/handover')) return this.handover(request)
     if (url.pathname.endsWith('/socket')) return this.socket(request)
     return json({ error: 'Unknown session action.' }, 404)
   }
@@ -328,6 +358,64 @@ export class CollabSession implements DurableObject {
     return json({ ok: true })
   }
 
+  /**
+   * A guest takes the host seat while the host is away. The guest proves its
+   * key with a signature, and the object trusts that key from then on: it can
+   * invite, set the snapshot and end the session.
+   */
+  private async handover(request: Request): Promise<Response> {
+    const body = (await request.json().catch(() => null)) as {
+      peerId?: string
+      pubkey?: string
+      nonce?: string
+      sig?: string
+    } | null
+    if (!this.session) return json({ error: 'No such session.' }, 404)
+    if (!body?.peerId || !body.pubkey || !body.nonce || !body.sig)
+      return json({ error: 'A signed request is required.' }, 400)
+    const peer = this.peers.get(body.peerId)
+    if (!peer || peer.pubkey !== body.pubkey)
+      return json({ error: 'Join the session before you take it over.' }, 403)
+    let key: JsonWebKey
+    try {
+      key = JSON.parse(body.pubkey) as JsonWebKey
+    } catch {
+      return json({ error: 'Invalid key.' }, 400)
+    }
+    if (!(await verifySignature(key, body.nonce, body.sig)))
+      return json({ error: 'The signature does not match.' }, 403)
+    const refusal = handoverRefusal({
+      live: !this.session.endedAt,
+      permission: this.session.permission,
+      role: peer.role,
+      hostPresent: Boolean(this.host()),
+      awayMs: this.hostAwayAt ? Date.now() - this.hostAwayAt : null,
+    })
+    if (refusal) return json({ error: refusal }, 409)
+    await this.promote(peer, key)
+    return json({ ok: true, host: peer.peerId })
+  }
+
+  /** Make one peer the host and tell everyone who it is. */
+  private async promote(peer: Peer, key: JsonWebKey): Promise<void> {
+    const session = this.session!
+    session.hostPublicKey = key
+    session.hostKeyHash = await sha256Hex(peer.pubkey)
+    session.epoch += 1
+    peer.role = 'host'
+    this.hostAwayAt = null
+    await this.state.storage.put('session', session)
+    await this.state.storage.delete('hostAwayAt')
+    this.broadcast({
+      t: 'host-changed',
+      host: peer.peerId,
+      name: peer.name,
+      seq: this.seq,
+      epoch: session.epoch,
+    })
+    await this.retree()
+  }
+
   private async socket(request: Request): Promise<Response> {
     const url = new URL(request.url)
     const ticket = url.searchParams.get('ticket') || ''
@@ -378,6 +466,7 @@ export class CollabSession implements DurableObject {
     this.peers.set(peerId, peer)
     if (isHost && this.hostAwayAt) {
       this.hostAwayAt = null
+      await this.state.storage.delete('hostAwayAt')
       this.broadcast({ t: 'host-back' }, peerId)
       await this.armAlarm()
     }
@@ -393,6 +482,9 @@ export class CollabSession implements DurableObject {
       seq: this.seq,
       snapshot: this.snapshot,
       peers: this.peerList(),
+      // A guest that joins or reloads while the host is away must know it,
+      // so it can offer to take the seat.
+      hostAway: Boolean(this.hostAwayAt),
     })
     this.broadcast({ t: 'peer-join', peer: this.publicPeer(peer) }, peerId)
     void this.retree()
@@ -511,6 +603,7 @@ export class CollabSession implements DurableObject {
     // loss must not kill the room, so guests wait for the host to return.
     if (peer.role === 'host') {
       this.hostAwayAt = Date.now()
+      await this.state.storage.put('hostAwayAt', this.hostAwayAt)
       this.broadcast({ t: 'host-away' })
       await this.armAlarm()
       return
