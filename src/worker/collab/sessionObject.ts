@@ -87,6 +87,19 @@ export function handoverRefusal(input: {
   return null
 }
 
+/**
+ * The role a joining key gets. After a handover the host key hash belongs to
+ * the new host, so the old host key joins as a normal guest.
+ */
+export function roleForJoiningKey(input: {
+  permission: 'view' | 'edit'
+  keyHash: string
+  hostKeyHash: string
+}): 'host' | 'viewer' | 'leaf' {
+  if (input.keyHash === input.hostKeyHash) return 'host'
+  return input.permission === 'view' ? 'viewer' : 'leaf'
+}
+
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), {
     status,
@@ -435,12 +448,13 @@ export class CollabSession implements DurableObject {
     const server = pair[1]
     server.accept()
 
-    const isHost = (await sha256Hex(pubkey)) === this.session?.hostKeyHash
-    const role: CollabRole = isHost
-      ? 'host'
-      : this.session?.permission === 'view'
-        ? 'viewer'
-        : 'leaf'
+    const keyHash = await sha256Hex(pubkey)
+    const role: CollabRole = roleForJoiningKey({
+      permission: this.session?.permission ?? 'view',
+      keyHash,
+      hostKeyHash: this.session?.hostKeyHash ?? '',
+    })
+    const isHost = role === 'host'
     const fallbackName = role === 'host' ? 'Host' : role === 'viewer' ? 'Viewer' : 'Guest'
     const peer: Peer = {
       peerId,

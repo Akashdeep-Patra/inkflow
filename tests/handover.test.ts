@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { HANDOVER_WAIT, handoverRefusal } from '../src/worker/collab/sessionObject'
+import { HANDOVER_WAIT, handoverRefusal, roleForJoiningKey } from '../src/worker/collab/sessionObject'
 
 const base = {
   live: true,
@@ -46,5 +46,28 @@ describe('host handover rule', () => {
 
   test('an ended session refuses everyone', () => {
     expect(handoverRefusal({ ...base, live: false })).toBe('This session has ended.')
+  })
+})
+
+describe('joining key after a handover', () => {
+  const oldHost = 'hash-of-old-host-key'
+  const newHost = 'hash-of-new-host-key'
+
+  test('the new host key gets the host role', () => {
+    expect(roleForJoiningKey({ permission: 'edit', keyHash: newHost, hostKeyHash: newHost })).toBe(
+      'host',
+    )
+  })
+
+  test('the old host key joins as a normal editor, not the host', () => {
+    expect(roleForJoiningKey({ permission: 'edit', keyHash: oldHost, hostKeyHash: newHost })).toBe(
+      'leaf',
+    )
+  })
+
+  test('in a view-only session every guest is a viewer', () => {
+    expect(roleForJoiningKey({ permission: 'view', keyHash: oldHost, hostKeyHash: newHost })).toBe(
+      'viewer',
+    )
   })
 })
