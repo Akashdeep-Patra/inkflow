@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/logo.png" alt="Inkflow logo" width="96" height="96" />
+  <img src="public/icons/icon-1024.png" alt="Inkflow logo" width="96" height="96" />
 </p>
 
 <h1 align="center">Inkflow</h1>
