@@ -1,72 +1,121 @@
-<p align="center">
-  <img src="public/icons/icon-1024.png" alt="Inkflow logo" width="96" height="96" />
-</p>
+<div align="center">
 
-<h1 align="center">Inkflow</h1>
+<img src="public/icons/icon-1024.png" width="120" alt="Inkflow logo" />
 
-<p align="center">
-  A local-first, hand-drawn whiteboard that lives in your browser.
-</p>
+# Inkflow
 
-<p align="center">
-  <a href="https://inflowstudio.inkflowstudio.workers.dev"><img alt="Live demo" src="https://img.shields.io/badge/live_demo-inflowstudio.inkflowstudio.workers.dev-bc5509?style=flat-square" /></a>
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-bc5509?style=flat-square" /></a>
-  <img alt="React 19" src="https://img.shields.io/badge/React-19-149eca?style=flat-square&logo=react&logoColor=white" />
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178c6?style=flat-square&logo=typescript&logoColor=white" />
-  <img alt="Cloudflare Workers" src="https://img.shields.io/badge/Cloudflare-Workers-f38020?style=flat-square&logo=cloudflare&logoColor=white" />
-  <img alt="Bun" src="https://img.shields.io/badge/Bun-runtime-f9f1e1?style=flat-square&logo=bun&logoColor=black" />
-</p>
+**A local-first, hand-drawn whiteboard that lives in your browser.**
 
-<p align="center">
-  <a href="https://inflowstudio.inkflowstudio.workers.dev"><strong>Open the app</strong></a>
-  ·
-  <a href="docs/collab-lld.md"><strong>Live session design</strong></a>
-  ·
-  <a href="https://github.com/Akashdeep-Patra/inkflow/issues"><strong>Report a bug</strong></a>
-</p>
+Sketch ideas, plan with your team and share a live link. Your drawings stay on your device.
 
-<img src="docs/screenshots/editor.png" alt="Inkflow editor with a hand-drawn rectangle, arrow and decision diamond" width="100%" />
+<br/>
+
+<a href="https://inflowstudio.inkflowstudio.workers.dev"><img alt="Try Inkflow live" src="https://img.shields.io/badge/TRY_IT_LIVE-inflowstudio.inkflowstudio.workers.dev-bc5509?style=for-the-badge&labelColor=1a1a1a" /></a>
+<a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/LICENSE-MIT-bc5509?style=for-the-badge&labelColor=1a1a1a" /></a>
+<a href="https://github.com/Akashdeep-Patra/inkflow/issues"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-WELCOME-bc5509?style=for-the-badge&labelColor=1a1a1a" /></a>
+
+<br/>
+
+<img alt="React 19" src="https://img.shields.io/badge/React-19-149eca?style=flat-square&logo=react&logoColor=white" />
+<img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178c6?style=flat-square&logo=typescript&logoColor=white" />
+<img alt="Cloudflare Workers" src="https://img.shields.io/badge/Cloudflare-Workers-f38020?style=flat-square&logo=cloudflare&logoColor=white" />
+<img alt="Bun" src="https://img.shields.io/badge/Bun-runtime-f9f1e1?style=flat-square&logo=bun&logoColor=black" />
+
+</div>
+
+<img src="docs/screenshots/editor.png" alt="The Inkflow editor: a hand-drawn rectangle, arrow and decision diamond on a white canvas" width="100%" />
 
 ---
 
 ## Why Inkflow
 
-- **Local first.** Your scenes live in your browser's storage. No account, no sign-up, no cloud copy of your drawings.
-- **Hand-drawn feel.** Sketchy shapes, hachure fills, arrows that bind to shapes, and freehand strokes.
-- **Live sessions.** Share a link and a guest opens the same scene in a second browser. Edits travel browser to browser over a direct WebRTC connection. The link is the whole permission. The guest keeps nothing after the session ends.
-- **Your files, your way.** Export a scene, take a ZIP backup of everything, or restore it on another machine.
-- **Self-hostable.** One Worker, one session object, no database. Deploy it to your own Cloudflare account.
+| ✏️ Draw like on paper | ⚡ Go live in one click | 🔒 Your data stays yours | 📦 Take it anywhere |
+| :--- | :--- | :--- | :--- |
+| Sketchy shapes, hachure fills and freehand strokes. Arrowheads that stick to shapes. Text, frames and images. | Send a link. A guest opens the same scene in a second browser and you draw together. No account needed. | No sign-up and no cloud copy. Every scene lives in your browser's storage. There is no database. | Export PNG, SVG or editable JSON. Make a ZIP backup and restore it on another machine. |
 
-## Features
+---
 
-### Canvas
-- Shapes: rectangle, diamond, ellipse, line, arrow, freehand, text, frame, image
-- Selection, multi-select, resize, rotate, duplicate, lock, layers
-- Bind arrows to shapes, edit text in place, snap to grid
-- Hand-drawn stroke styles: roughness, hachure and cross-hatch fills, stroke width and style, arrowheads, opacity
-- Zoom, pan, minimap, zen mode, dark and light themes
-- Undo and redo, copy and paste, keyboard shortcuts
+## Look what it can do
 
-### Workspace
-- Dashboard with live thumbnails, search, favorites and relative times
-- Collections to group scenes
-- Starter shape library
-- Backup and restore as a ZIP file
+**🎨 The canvas**
+- Rectangles, diamonds, ellipses, lines, arrows, freehand, text and frames
+- Hand-drawn strokes with hachure and cross-hatch fills
+- Move, resize, rotate, lock, duplicate, group your way through ideas
+- Snap to grid, zoom, minimap, zen mode and dark theme
 
-### Live sessions
-- Start a session from the Share dialog and send an invite link
-- View-only or can-edit links
-- Guest cursors and presence
-- The host is the only writer; guests drop ops from any other id
-- The host can reload, lose its network or sleep its laptop. The session waits for it until the time limit
-- End the session early, or let the clock end it
+**🔴 Live sessions**
 
-### Export
-- PNG (1× and 2×), JPEG, WebP and SVG
+<img src="docs/screenshots/live-session.png" alt="The Share dialog during a live session" width="100%" />
+
+- Start from **Share**, pick view-only or can-edit, send the link
+- Guests see your drawing at once and draw back
+- Edits fly browser to browser over a direct WebRTC link
+- Close your lid or lose Wi-Fi: the room waits for you until the time limit
+
+**📤 Exports**
+- PNG, JPEG, WebP and SVG
 - Editable `.excalidraw` JSON
 - PDF slides from frames
 
-### Live session flow
+**🗂 Your workspace**
+- Dashboard with live thumbnails, search and favorites
+- Collections to keep scenes tidy
+- Starter shape library
+- One-click ZIP backup and restore
+
+---
+
+## Try it in 30 seconds
+
+### Use it now
+👉 **[inflowstudio.inkflowstudio.workers.dev](https://inflowstudio.inkflowstudio.workers.dev)**
+
+No account. No install. Your scenes stay in that browser.
+
+### Run it yourself
+
+You need [Bun](https://bun.sh) and Node 20.19 or newer.
+
+```sh
+git clone https://github.com/Akashdeep-Patra/inkflow.git
+cd inkflow
+bun install
+bun run dev
+```
+
+Open the URL that Vite prints. Live sessions work in local development too.
+
+### Put it on your own Cloudflare account
+
+```sh
+bunx wrangler login
+bun run build
+bun run deploy:cf
+```
+
+One Worker, one small session object, **no database**. Change `"name"` in `wrangler.jsonc` first and it is yours.
+
+---
+
+## Good to know
+
+- **No account.** Inkflow is local-first. It opens in any modern browser and keeps your work on the device.
+- **No database.** Scenes live in IndexedDB. A live session keeps one tiny (~2 KB) record in a Cloudflare object and deletes it when the session ends.
+- **No tracking.** No analytics, no ads.
+- **Open source.** MIT license. Fork it, remix it, ship it.
+
+---
+
+## Under the hood
+
+<details>
+<summary><b>Tech stack, architecture and project layout</b> (click to open)</summary>
+
+<br/>
+
+**Stack:** React 19 · TypeScript · Vite · Zustand · Tailwind CSS · Hono · Cloudflare Workers + Durable Objects · WebRTC
+
+**How a live session works**
 
 ```mermaid
 sequenceDiagram
@@ -87,61 +136,12 @@ sequenceDiagram
     S-->>G: session-end
 ```
 
-The full design is in [`docs/collab-lld.md`](docs/collab-lld.md).
-
-## Quick start
-
-You need [Bun](https://bun.sh) and Node 20.19 or newer (Node 22 LTS works).
-
-```sh
-git clone https://github.com/Akashdeep-Patra/inkflow.git
-cd inkflow
-bun install
-bun run dev
-```
-
-Open the URL that Vite prints. Live sessions work in local development too.
-
-| Script | What it does |
-| --- | --- |
-| `bun run dev` | Start the local dev server on `127.0.0.1` |
-| `bun run build` | Build the browser app and the Worker |
-| `bun run typecheck` | Type-check browser and Worker code |
-| `bun test` | Run the unit tests |
-| `bun run test:e2e` | Run the backup and restore tests |
-| `bun run deploy:cf` | Deploy the Worker to Cloudflare |
-
-## Deploy your own
-
-Inkflow runs on Cloudflare Workers. The browser app is served as static assets. Live sessions use one Durable Object class, `CollabSession`. There is no database and nothing to migrate.
-
-```sh
-bunx wrangler login
-bun run build
-bun run deploy:cf
-```
-
-`wrangler.jsonc` holds the Worker name, the Durable Object binding and the migration. Change `"name"` to your own Worker name before the first deploy.
-
-## Architecture
-
-```
-Browser (React 19, Vite, Zustand, IndexedDB)
-  │
-  ├─ static assets ─────────────► Worker (Hono)
-  │                                 ├─ /api/health, /api/session
-  │                                 └─ /api/sessions/* ──► CollabSession (Durable Object)
-  │                                                          link hash · invites · seats · snapshot · clock
-  │
-  └─ WebRTC data channel ◄────── direct between browsers
-       (Worker socket is the signaling path and the fallback relay)
-```
-
 - The scene lives in the browser. The server never stores a saved scene.
-- During a live session the Worker keeps one small record per room (about 2 KB): the hashed link, the host public key, claimed invites, guest names, the last snapshot and the end time. It deletes it when the session ends.
 - The host signs its ops with its key. Clients accept ops from the host id only.
+- The Worker socket is the signaling path, and the fallback relay when a direct connection fails.
+- Full design: [`docs/collab-lld.md`](docs/collab-lld.md)
 
-## Project layout
+**Project layout**
 
 ```
 src/
@@ -163,31 +163,51 @@ tests/              unit tests
 public/             icons and manifest
 ```
 
-## Docs
+**Scripts**
+
+| Script | What it does |
+| --- | --- |
+| `bun run dev` | Start the local dev server on `127.0.0.1` |
+| `bun run build` | Build the browser app and the Worker |
+| `bun run typecheck` | Type-check browser and Worker code |
+| `bun test` | Run the unit tests |
+| `bun run test:e2e` | Run the backup and restore tests |
+| `bun run deploy:cf` | Deploy the Worker to Cloudflare |
+
+**More docs**
 
 - [`docs/collab-lld.md`](docs/collab-lld.md) — live-session low-level design
 - [`docs/plan.md`](docs/plan.md) — feature spec and status
 - [`docs/editor-actions.md`](docs/editor-actions.md) — editor actions and shortcuts
 - [`docs/backup.md`](docs/backup.md) — backup and restore format
-- [`docs/editor-config-audit.md`](docs/editor-config-audit.md) — editor config audit
+
+</details>
+
+---
 
 ## Known limits
 
-- Live sessions have no host handover. If the host never comes back, the session waits until its time limit.
+- Live sessions have no host handover. If the host never comes back, the room waits until the time limit.
 - One host writer per session. A second host tab is refused.
 - A relay fallback is used when a direct connection fails. A TURN server is not set up.
-- Closed-tab resume: the host seat is kept per tab. Closing the tab or quitting the browser loses it.
+- The host seat is kept per tab. Closing the tab or quitting the browser loses it.
 - No account sync between devices yet. Use backup and restore to move scenes.
 
 ## Contributing
+
+Got an idea or found a bug? Open an [issue](https://github.com/Akashdeep-Patra/inkflow/issues) or a pull request.
 
 1. Fork the repo and make a branch.
 2. Run `bun run typecheck`, `bun test` and `bun run build` before you open a pull request.
 3. Keep the theme tokens and existing UI primitives. Do not add a new color outside `src/client/styles/globals.css`.
 4. Write short sentences in code comments and commit messages. Explain why, not what.
 
-Ideas and bug reports are welcome in [Issues](https://github.com/Akashdeep-Patra/inkflow/issues).
-
 ## License
 
 [MIT](LICENSE) © 2026 Akashdeep Patra. The Inkflow name and logo belong to the project.
+
+<div align="center">
+
+**Made with 🧡 for people who think with a pen.**
+
+</div>
