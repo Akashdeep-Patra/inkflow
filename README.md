@@ -8,7 +8,7 @@ Sketch ideas, plan with your team and share a live link. Your drawings stay on y
 
 <br/>
 
-<a href="https://inflowstudio.inkflowstudio.workers.dev"><img alt="Try Inkflow live" src="https://img.shields.io/badge/TRY_IT_LIVE-inflowstudio.inkflowstudio.workers.dev-bc5509?style=for-the-badge&labelColor=1a1a1a" /></a>
+<a href="https://inkflowstudion.inkflowstudio.workers.dev"><img alt="Try Inkflow live" src="https://img.shields.io/badge/TRY_IT_LIVE-inkflowstudion.inkflowstudio.workers.dev-bc5509?style=for-the-badge&labelColor=1a1a1a" /></a>
 <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/LICENSE-MIT-bc5509?style=for-the-badge&labelColor=1a1a1a" /></a>
 <a href="https://github.com/Akashdeep-Patra/inkflow/issues"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-WELCOME-bc5509?style=for-the-badge&labelColor=1a1a1a" /></a>
 
@@ -69,7 +69,7 @@ Sketch ideas, plan with your team and share a live link. Your drawings stay on y
 ## Try it in 30 seconds
 
 ### Use it now
-👉 **[inflowstudio.inkflowstudio.workers.dev](https://inflowstudio.inkflowstudio.workers.dev)**
+👉 **[inkflowstudion.inkflowstudio.workers.dev](https://inkflowstudion.inkflowstudio.workers.dev)**
 
 No account. No install. Your scenes stay in that browser.
 

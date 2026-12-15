@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: production
-      url: https://inflowstudio.inkflowstudio.workers.dev
+      url: https://inkflowstudion.inkflowstudio.workers.dev
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
