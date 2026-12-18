@@ -171,8 +171,12 @@ public/             icons and manifest
 | `bun run dev` | Start the local dev server on `127.0.0.1` |
 | `bun run build` | Build the browser app and the Worker |
 | `bun run typecheck` | Type-check browser and Worker code |
-| `bun test` | Run the unit tests |
-| `bun run test:e2e` | Run the backup and restore tests |
+| `bun run test` | Run the unit and load tests (Vitest) |
+| `bun run test:unit` | Run only the unit tests |
+| `bun run test:load` | Run only the load test |
+| `bun run test:e2e` | Run the browser end-to-end tests (Playwright) |
+| `bun run test:e2e:agent` | Run the backup and restore tests (agent-browser) |
+| `bun run test:coverage` | Run the unit and load tests with coverage |
 | `bun run deploy:cf` | Deploy the Worker to Cloudflare |
 
 **More docs**
@@ -199,7 +203,7 @@ public/             icons and manifest
 Got an idea or found a bug? Open an [issue](https://github.com/Akashdeep-Patra/inkflow/issues) or a pull request.
 
 1. Fork the repo and make a branch.
-2. Run `bun run typecheck`, `bun test` and `bun run build` before you open a pull request.
+2. Run `bun run typecheck`, `bun run test` and `bun run build` before you open a pull request.
 3. Keep the theme tokens and existing UI primitives. Do not add a new color outside `src/client/styles/globals.css`.
 4. Write short sentences in code comments and commit messages. Explain why, not what.
 
