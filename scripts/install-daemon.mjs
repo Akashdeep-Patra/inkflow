@@ -7,45 +7,46 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cliPath = path.join(root, "src", "server", "cli.ts");
 
-function findBun() {
-  if (process.versions && process.versions.bun) return process.execPath;
+function findOnPath(command) {
   try {
-    const { stdout } = execFileSync("bash", ["-lc", "command -v bun"], { encoding: "utf8" });
+    const { stdout } = execFileSync("bash", ["-lc", `command -v ${command}`], { encoding: "utf8" });
     const found = stdout.trim();
     if (found) return found;
   } catch {}
   try {
-    const { stdout } = execFileSync("cmd", ["/c", "where", "bun"], { encoding: "utf8" });
+    const { stdout } = execFileSync("cmd", ["/c", "where", command], { encoding: "utf8" });
     const found = stdout.trim().split("\n")[0];
-    if (found) return found;
+    if (found) return found.trim();
   } catch {}
-  return "bun";
+  return null;
 }
 
-const bunPath = findBun();
+// Prefer the installed binary. Fall back to Bun plus the source CLI.
+const inkflowPath = findOnPath("inkflow");
+const command = inkflowPath ? [inkflowPath] : [findOnPath("bun") ?? "bun", cliPath];
 
 function installMac() {
   const home = os.homedir();
   const label = "com.inkflow";
+  const args = command.map((arg) => `\t\t<string>${arg}</string>`).join("\n");
   const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>Label</key>
-	<string>${label}</string>
-	<key>ProgramArguments</key>
-	<array>
-		<string>${bunPath}</string>
-		<string>${cliPath}</string>
-	</array>
-	<key>RunAtLoad</key>
-	<true/>
-	<key>KeepAlive</key>
-	<false/>
-	<key>StandardOutPath</key>
-	<string>/tmp/inkflow-daemon.log</string>
-	<key>StandardErrorPath</key>
-	<string>/tmp/inkflow-daemon.err</string>
+\t<key>Label</key>
+\t<string>${label}</string>
+\t<key>ProgramArguments</key>
+\t<array>
+${args}
+\t</array>
+\t<key>RunAtLoad</key>
+\t<true/>
+\t<key>KeepAlive</key>
+\t<false/>
+\t<key>StandardOutPath</key>
+\t<string>/tmp/inkflow-daemon.log</string>
+\t<key>StandardErrorPath</key>
+\t<string>/tmp/inkflow-daemon.err</string>
 </dict>
 </plist>
 `;
@@ -70,7 +71,7 @@ Description=inkflow daemon
 
 [Service]
 Type=simple
-ExecStart=${bunPath} ${cliPath}
+ExecStart=${command.join(" ")}
 Restart=on-failure
 RestartSec=5
 
@@ -94,14 +95,8 @@ function installWindows() {
   const dir = path.join(home, "AppData", "Roaming", "inkflow");
   fs.mkdirSync(dir, { recursive: true });
   const cmdPath = path.join(dir, "inkflow-daemon.cmd");
-  const lines = [
-    "@echo off",
-    `setlocal`,
-    `set BUN=${bunPath}`,
-    `set CLI=${cliPath}`,
-    `"%BUN%" "%CLI%"`,
-    `endlocal`,
-  ];
+  const run = command.map((arg) => `"${arg}"`).join(" ");
+  const lines = ["@echo off", "setlocal", run, "endlocal"];
   fs.writeFileSync(cmdPath, lines.join("\r\n"));
   console.log(`Installed Windows daemon script: ${cmdPath}`);
   console.log("Run that script to start the daemon.");

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { HANDOVER_WAIT, handoverRefusal, roleForJoiningKey } from '../src/worker/collab/sessionObject'
+import { HANDOVER_WAIT, handoverRefusal, roleForJoiningKey } from '../src/server/collab/sessionObject'
 
 const base = {
   live: true,

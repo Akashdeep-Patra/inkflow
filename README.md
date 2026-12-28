@@ -8,7 +8,6 @@ Sketch ideas, plan with your team and share a live link. Your drawings stay on y
 
 <br/>
 
-<a href="https://inkflowstudion.inkflowstudio.workers.dev"><img alt="Try Inkflow live" src="https://img.shields.io/badge/TRY_IT_LIVE-inkflowstudion.inkflowstudio.workers.dev-bc5509?style=for-the-badge&labelColor=1a1a1a" /></a>
 <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/LICENSE-MIT-bc5509?style=for-the-badge&labelColor=1a1a1a" /></a>
 <a href="https://github.com/Akashdeep-Patra/inkflow/issues"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-WELCOME-bc5509?style=for-the-badge&labelColor=1a1a1a" /></a>
 
@@ -16,7 +15,6 @@ Sketch ideas, plan with your team and share a live link. Your drawings stay on y
 
 <img alt="React 19" src="https://img.shields.io/badge/React-19-149eca?style=flat-square&logo=react&logoColor=white" />
 <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178c6?style=flat-square&logo=typescript&logoColor=white" />
-<img alt="Cloudflare Workers" src="https://img.shields.io/badge/Cloudflare-Workers-f38020?style=flat-square&logo=cloudflare&logoColor=white" />
 <img alt="Bun" src="https://img.shields.io/badge/Bun-runtime-f9f1e1?style=flat-square&logo=bun&logoColor=black" />
 
 </div>
@@ -68,10 +66,15 @@ Sketch ideas, plan with your team and share a live link. Your drawings stay on y
 
 ## Try it in 30 seconds
 
-### Use it now
-👉 **[inkflowstudion.inkflowstudio.workers.dev](https://inkflowstudion.inkflowstudio.workers.dev)**
+### Install with Homebrew
 
-No account. No install. Your scenes stay in that browser.
+```sh
+brew tap Akashdeep-Patra/inkflow
+brew install inkflow
+inkflow
+```
+
+Open **http://127.0.0.1:47821**. One binary, its own local server and MCP endpoint. No Bun or Node needed.
 
 ### Run it yourself
 
@@ -86,22 +89,14 @@ bun run dev
 
 Open the URL that Vite prints. Live sessions work in local development too.
 
-### Put it on your own Cloudflare account
-
-```sh
-bunx wrangler login
-bun run build
-bun run deploy:cf
-```
-
-One Worker, one small session object, **no database**. Change `"name"` in `wrangler.jsonc` first and it is yours.
+To run it as an installed app, see [Run the local package](#run-the-local-package) below.
 
 ---
 
 ## Good to know
 
 - **No account.** Inkflow is local-first. It opens in any modern browser and keeps your work on the device.
-- **No database.** Scenes live in IndexedDB. A live session keeps one tiny (~2 KB) record in a Cloudflare object and deletes it when the session ends.
+- **No database.** Scenes live in IndexedDB. A live session keeps one tiny (~2 KB) record on the local server and deletes it when the session ends.
 - **No tracking.** No analytics, no ads.
 - **Open source.** MIT license. Fork it, remix it, ship it.
 
@@ -114,7 +109,7 @@ One Worker, one small session object, **no database**. Change `"name"` in `wrang
 
 <br/>
 
-**Stack:** React 19 · TypeScript · Vite · Zustand · Tailwind CSS · Hono · Cloudflare Workers + Durable Objects · WebRTC
+**Stack:** React 19 · TypeScript · Vite · Zustand · Tailwind CSS · Hono · Bun local server · WebRTC
 
 **How a live session works**
 
@@ -122,7 +117,7 @@ One Worker, one small session object, **no database**. Change `"name"` in `wrang
 sequenceDiagram
     participant H as Host browser
     participant G as Guest browser
-    participant W as Cloudflare Worker
+    participant W as Local server
     participant S as Session object
 
     H->>W: POST /api/sessions
@@ -139,7 +134,7 @@ sequenceDiagram
 
 - The scene lives in the browser. The server never stores a saved scene.
 - The host signs its ops with its key. Clients accept ops from the host id only.
-- The Worker socket is the signaling path, and the fallback relay when a direct connection fails.
+- The local server socket is the signaling path, and the fallback relay when a direct connection fails.
 - Full design: [`docs/collab-lld.md`](docs/collab-lld.md)
 
 **Project layout**
@@ -155,11 +150,10 @@ src/
     styles/         theme tokens
   routes/           TanStack Start file routes
   server/           Bun local server, CLI and MCP adapters
-  worker/
-    app.ts          Hono app: health, session, live-session routes
-    auth.ts         session helper and environment bindings
-    collab/         routes, Durable Object, protocol
-  shared/           types shared by browser and Worker
+    app.ts          Hono API app: live-session routes
+    collab/         session object and live-session routes
+  server.ts         TanStack Start page handler
+  shared/           types shared by browser and server
 docs/               design notes
 e2e/                Playwright end-to-end tests
 scripts/            post-build and daemon installer scripts
@@ -172,25 +166,32 @@ public/             icons and manifest
 | Script | What it does |
 | --- | --- |
 | `bun run dev` | Start the local dev server on `127.0.0.1` |
-| `bun run build` | Build the browser app and the Worker |
-| `bun run typecheck` | Type-check browser and Worker code |
+| `bun run build` | Build the browser app and the server bundle |
+| `bun run build:binary` | Compile the standalone `inkflow` binary into `dist/bin` |
+| `bun run typecheck` | Type-check browser and server code |
 | `bun run test` | Run the unit and load tests (Vitest) |
 | `bun run test:unit` | Run only the unit tests |
 | `bun run test:load` | Run only the load test |
 | `bun run test:e2e` | Run the browser end-to-end tests (Playwright) |
 | `bun run test:coverage` | Run the unit and load tests with coverage |
-| `bun run deploy:cf` | Deploy the Worker to Cloudflare |
+| `bun run install:daemon` | Install Inkflow as a background daemon |
 
 ## Run the local package
 
-Build the web app, then run the Node package:
+Build the web app, then run it from source, or compile the standalone binary:
 
 ```bash
 bun run build
 bun run start
+
+# Or compile one binary for this machine:
+bun run build:binary
+./dist/bin/inkflow-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)
 ```
 
-The package serves the built web app at `http://127.0.0.1:47821/` and exposes MCP at `http://127.0.0.1:47821/mcp`.
+Both serve the built web app at `http://127.0.0.1:47821/` and expose MCP at `http://127.0.0.1:47821/mcp`.
+
+Useful flags: `--port <port>`, `--host <host>`, `--idle <ms>` and `--version`. Set `INKFLOW_TOKEN` to require a bearer token on `/health` and `/mcp`.
 
 **More docs**
 

@@ -1,13 +1,13 @@
-# Inkflow Native: System Design
+# Inkflow Local Package: System Design
 
 Status: Implemented for scaffold, instance discovery, stdio bridge, and data-level command parity. Date: 2026-12-28. Owner: Akashdeep Patra.
 
 ## 1. Summary
 
-Inkflow is today a local-first web app. It runs in a browser, stores scenes in
-IndexedDB, and shares live sessions over WebRTC with a Cloudflare Worker.
+Inkflow is a local-first web app. It runs in a browser, stores scenes in
+IndexedDB, and shares live sessions over WebRTC through the local server.
 
-This design turns Inkflow into an installable Node package. The app opens one fixed local URL on the user's
+This design turns Inkflow into an installable Bun package. The app opens one fixed local URL on the user's
 machine. The same app instance also exposes an MCP server. The MCP server talks
 to that exact running instance. AI agents can then draw, edit, export, and
 manage scenes through MCP. No cloud account is needed. No second process owns
@@ -20,17 +20,16 @@ doors into the same command layer.
 
 ### 2.1 Problem
 
-- Browser-only apps lose the feel of a native app. There is no dock icon, no
-  file association, no offline guarantee beyond the browser cache.
 - Agents cannot reach a browser tab in a stable way. There is no local API or
-  MCP endpoint tied to the user's own data.
+  MCP endpoint tied to the user's own data, and no installed local server to
+  host one.
 - Existing local-first whiteboards split the story. Some store files but expose
   no MCP. Some expose MCP but only against a cloud workspace. Some need a
   separate server process.
 
 ### 2.2 Goals
 
-1. Install once. Open like a normal app on macOS and Windows.
+1. Install once as a local package (`bun install`, `bun run build`, `bun run start`).
 2. Always serve the editor at one stable local URL, for example
    `http://127.0.0.1:47821/`.
 3. Expose an MCP server bound to that exact running instance.
@@ -42,7 +41,7 @@ doors into the same command layer.
 
 ### 2.3 Non-goals
 
-- No hosted multi-tenant cloud. The cloud Worker can stay for optional sharing.
+- No hosted multi-tenant cloud. One install owns its own app and data.
 - No per-seat pricing for MCP. MCP is part of the app.
 - No rewrite of the canvas engine. Reuse the React renderer.
 - No new database server. Use local files and IndexedDB inside the app.
@@ -62,7 +61,7 @@ doors into the same command layer.
 | Miro / Figma | Cloud only | Cloud or desktop MCP with cloud account | Quotas and accounts |
 | Obsidian Canvas | Local vault | Community plugin only | No first-party MCP |
 
-Conclusion: the open space is a hand-drawn desktop whiteboard that serves its
+Conclusion: the open space is a hand-drawn local whiteboard that serves its
 own localhost URL and exposes MCP against that live local instance, with no
 account and no quota.
 
@@ -70,8 +69,8 @@ account and no quota.
 
 ### 4.1 Functional
 
-- FR1. Install on macOS and Windows from a single installer.
-- FR2. Launch shows a window and serves the editor at one fixed local URL.
+- FR1. Install as a local Bun package on macOS, Linux, and Windows.
+- FR2. Start serves the editor in the browser at one fixed local URL.
 - FR3. Scenes save to a local folder chosen by the user.
 - FR4. MCP tools cover 100 percent of editor actions.
 - FR5. Agents can read document state, selection, and a screenshot.
@@ -79,85 +78,83 @@ account and no quota.
 - FR7. Live collaboration still works over WebRTC.
 - FR8. Backup and restore still work.
 - FR9. Export PNG, SVG, PDF, JSON, and `.inkflow` through MCP.
-- FR10. One instance only. A second launch focuses the first window.
+- FR10. One instance only. A second start reuses the running instance through
+  the instance file instead of binding the same port.
 
 ### 4.2 Non-functional
 
 - NFR1. App cold start under 3 seconds on a mid-range laptop.
 - NFR2. Idle memory under 200 MB.
-- NFR3. Installer under 150 MB on Windows.
+- NFR3. Package install stays small: source plus `node_modules`, no bundled browser or native runtime.
 - NFR4. MCP round trip under 100 ms for a simple tool call.
 - NFR5. No data leaves the machine unless the user starts a live session.
 - NFR6. MCP endpoint reachable only from the local machine.
-- NFR7. Auto-update without breaking local data.
+- NFR7. Package updates never overwrite local scene data (`INKFLOW_DATA_DIR`).
 
 ## 5. Framework decision
 
 ### 5.1 Options
 
-| Option | Size | Memory | Auto-update | Single instance | MCP fit | Verdict |
-| --- | --- | --- | --- | --- | --- | --- |
-| Node package | about 50 MB | under 100 MB idle | npm start | Not built in | TypeScript SDK, current spec | Default |
-| Tauri 2.x | 3 to 7 MB | 59 to 108 MB idle | Plugin, needs signature | Plugin | Rust SDK | Use if size is a hard limit |
-| Wails v3 | about 10 MB | 143 to 194 MB idle | Built in | Built in | Go SDK | Use if backend stays Go |
-| Raw webview | A few MB | Similar to system webview | None built in | None built in | SDK available | Not recommended |
-| Native (SwiftUI/WinUI) | Varies | Lowest | Per platform | Per platform | SDK available | Too much platform code |
+| Option | Verdict |
+| --- | --- |
+| Installable local Bun package (`bun run start`, daemon via `bun run install:daemon`) | Default. Ships the built web app plus a loopback HTTP/MCP server. |
+| Desktop shell (Electron/Tauri/native) | Not used. Inkflow is a browser app served by the local package; there is no desktop window, preload, or IPC layer. |
 
 ### 5.2 Decision
 
-Default to a Node package. Reasons:
+Ship an installable local Bun package. Reasons:
 
-- The codebase is TypeScript and React. A Node package keeps that stack.
-- Node gives a real HTTP server in the main process. MCP over Streamable HTTP
-  is simple.
-- Single instance and auto-update are built in on macOS and Windows.
+- The codebase is TypeScript and React. A Bun/Node package keeps that stack.
+- The local server is a plain loopback HTTP process (`src/server/`). MCP over
+  Streamable HTTP at `/mcp` and the stdio bridge both sit on it.
+- Discovery is handled by the package itself: fixed port `47821` plus the
+  instance file at `~/.inkflow/instance.json` (port, token, pid), which the
+  MCP bridge reads to find the running server.
 - The MCP TypeScript SDK is Tier 1 and tracks the current spec.
-- Memory is acceptable for a whiteboard app.
-
-Keep Tauri as a documented fallback if installer size becomes a blocker. Do
-not use Tauri 3 alpha. Do not use raw webview.
+- No code signing, installer, or OS-specific shell is needed to run it.
 
 ## 6. High-level architecture
 
 ```mermaid
 flowchart LR
-    U[User] --> W[Desktop window]
-    W --> R[React editor]
-    R --> C[Command layer]
+    U[User browser] --> R[React editor]
+    R -->|loopback HTTP| L[Local Bun server]
+    L --> C[Command layer]
     C --> S[Local store]
     S --> D[Scene files on disk]
     A[AI agent] -->|stdio| B[MCP bridge]
     B -->|authenticated loopback HTTP| M[MCP adapter]
     M --> C
     C --> R
-    W --> L[Local HTTP server]
     L --> R
     L --> M
 ```
 
 Rules:
 
-- One process owns state. It is the Node server process.
-- The renderer process draws the UI. It calls the main process through IPC.
-- The local HTTP server runs in the main process.
-- The MCP adapter runs in the main process and calls the same command layer.
-- The MCP bridge is a small stdio process. It forwards JSON-RPC to the main
-  process. It holds no state.
+- One process owns state. It is the local Bun server process.
+- The browser draws the UI. It talks to the local server over loopback HTTP.
+  There is no desktop shell, preload, or IPC layer.
+- The local HTTP server and the MCP adapter run in that same server process
+  and call the same command layer.
+- The MCP bridge is a small stdio process. It forwards JSON-RPC to the local
+  server. It holds no state.
 
 ## 7. Component design
 
-### 7.1 Main process
+### 7.1 Local server process
 
-- Single instance lock via `app.requestSingleInstanceLock()`.
-- Bind HTTP server to `127.0.0.1:PORT`.
-- Serve the built web app from a local folder.
+- Bind HTTP server to `127.0.0.1:47821` (configurable). If the port is busy,
+  fail with a clear error.
+- Serve the built web app from the package's `dist/` folder.
 - Host the MCP endpoint at `/mcp`.
-- Own the file system, IndexedDB shim, and auto-update.
-- Hold the auth token in memory and in the OS secret store.
+- Own the file scene store (`INKFLOW_DATA_DIR`) and write the instance
+  discovery file at `~/.inkflow/instance.json`.
+- Hold the auth token in memory for loopback HTTP and MCP calls.
 
 ### 7.2 Browser
 
-The web app runs in the user's browser. The Node server only serves the built files and the MCP endpoint. The browser talks to the command layer through the local HTTP API.
+The web app runs in the user's browser. The local server only serves the built files and the MCP endpoint. The browser talks to the command layer through the local HTTP API. Scenes saved in the browser stay in IndexedDB; package scenes stay in the file store.
 
 ### 7.3 Command layer
 
@@ -171,7 +168,7 @@ The web app runs in the user's browser. The Node server only serves the built fi
 
 Status: implemented in `src/server/httpServer.ts` with a `staticDir` option; `GET /` serves `index.html` and static files from that folder.
 
-- Framework: Express or Fastify in Node.
+- Framework: `node:http` in `src/server/httpServer.ts`, run by Bun from `src/server/cli.ts`.
 - Routes:
   - `GET /` serves the editor.
   - `GET /health` returns version and status.
@@ -194,8 +191,8 @@ Status: implemented in `src/server/mcpStdio.ts` as a stdin/stdout relay. It read
 - Reads JSON-RPC from stdin, writes to stdout.
 - Forwards to `http://127.0.0.1:PORT/mcp` with the bearer token.
 - Logs only to stderr.
-- If the main app is not running, starts it headless and waits, or returns a
-  clear error. Never creates a second document.
+- If the local server is not running, returns a clear error telling the user
+  to start the package. Never starts a second server on the same port.
 
 ## 8. Data flow
 
@@ -204,7 +201,7 @@ Status: implemented in `src/server/mcpStdio.ts` as a stdin/stdout relay. It read
 ```mermaid
 sequenceDiagram
     participant U as User
-    participant R as Renderer
+    participant R as Browser editor
     participant C as Command layer
     participant S as Local store
     U->>R: drag to draw rectangle
@@ -222,7 +219,7 @@ sequenceDiagram
     participant B as MCP bridge
     participant M as MCP adapter
     participant C as Command layer
-    participant R as Renderer
+    participant R as Browser editor
     A->>B: tools/call create_shape
     B->>M: HTTP POST /mcp
     M->>C: createShape(input)
@@ -262,10 +259,10 @@ sequenceDiagram
 
 ### 9.2 Single instance
 
-1. Acquire the single instance lock before binding the port.
-2. On a second launch, focus the existing window and pass arguments to it.
-3. The MCP bridge must not use the normal second-instance path. It needs a
-   special proxy mode.
+1. Bind the fixed port first. If it is busy, fail closed with a clear error;
+   do not start a second server.
+2. Write the discovery file (§9.3) once listening, so the MCP bridge and other
+   local clients find this instance instead of starting their own.
 
 ### 9.3 Discovery file
 
@@ -540,13 +537,14 @@ Inkflow/
 
 ## 14. Auto-update and distribution
 
-### 14.1 Node package path
+### 14.1 Local package path
 
-Status: not implemented. The design keeps a fixed port and a stdio bridge.
-- macOS: sign with Developer ID, use Hardened Runtime, notarize.
-- Windows: sign with Azure Artifact Signing or an EV certificate. Publish as
-  MSIX or Squirrel installer.
-- Linux: use the distro package manager. No built-in updater.
+Inkflow ships as an installable JS package, not a desktop installer:
+
+- Install/build: `bun install && bun run build`.
+- Run: `bun run start` (Bun server on `127.0.0.1:47821`, MCP at `/mcp`), or
+  `bun run install:daemon` to run it as a background daemon.
+- No code signing, notarization, MSIX, or Squirrel step applies.
 
 ### 14.2 Update safety
 
@@ -557,8 +555,8 @@ Status: not implemented. The design keeps a fixed port and a stdio bridge.
 
 ### 14.3 Code signing
 
-- Budget for Apple Developer ID and Windows signing certificates.
-- Unsigned builds trigger Gatekeeper and SmartScreen warnings.
+Not applicable. The package is JavaScript/TypeScript run locally by Bun; it
+ships no native binary or OS installer.
 
 ## 15. Features: keep, add, drop
 
@@ -590,7 +588,7 @@ Status: not implemented. The design keeps a fixed port and a stdio bridge.
 
 ### 15.3 Drop or defer
 
-- Cloud Worker as a required dependency. Keep it optional for sharing.
+- A cloud server as a required dependency. One install runs on its own.
 - D1 as the primary store. Move to local files.
 - Account and team management in the core app. Keep for optional hosted mode.
 - Real-time CRDT co-editing. Keep the current op-based model.
@@ -641,8 +639,7 @@ Total: about 24 weeks for one developer, less with a team.
 | MCP tool drift from UI | Inconsistent behavior | One command layer, generated schemas |
 | Agent edits without user awareness | Trust loss | Visible indicator, undo, confirmation for destructive tools |
 | Large screenshots bloat context | Slow agents | Region thumbnails, caps, pagination |
-| System webview differences on Tauri | UI bugs | Use the same web code for all clients. |
-| Signing cost and delay | Late shipping | Budget early, test signing in CI |
+| Browser differences | UI bugs | Use the same web code for all clients; test in Chromium via Playwright. |
 | Migration breaks existing scenes | Data loss | Keep IndexedDB reader, import path, backups |
 | Multiple MCP clients race | Corrupt state | Mutation queue, revision checks, busy errors |
 
@@ -653,8 +650,8 @@ Total: about 24 weeks for one developer, less with a team.
    fallback.
 2. Should the bridge start the app if it is not running? Recommend yes, but
    only with a clear status and a timeout.
-3. Should live collaboration stay on Cloudflare or move to a local relay?
-   Keep Cloudflare for sharing. Local-only mode can disable it.
+3. Should live collaboration use a local relay?
+   The local server hosts live sessions. A shared relay is out of scope.
 4. Should we ship a Linux build in v1? Recommend macOS and Windows first.
 5. Should `run_script` ship in v1? Recommend defer until the tool set is
    stable.
@@ -680,9 +677,6 @@ flowchart LR
 - MCP tools: https://modelcontextprotocol.io/specification/2026-07-28/server/tools
 - MCP resources: https://modelcontextprotocol.io/specification/2026-07-28/server/resources
 - MCP security best practices: https://modelcontextprotocol.io/specification/2026-07-28/basic/security_best_practices
-- Tauri updater: https://v2.tauri.app/plugin/updater
-- Tauri single instance: https://v2.tauri.app/plugin/single-instance
-- Wails updater: https://wails.io/guides/updater
 - Blender MCP: https://projects.blender.org/lab/blender_mcp
 - Figma MCP: https://developers.figma.com/docs/figma-mcp-server/local-server-installation
 ```

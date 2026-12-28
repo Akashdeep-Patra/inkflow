@@ -1,9 +1,0 @@
-{
-  "name": "inkflowstudion",
-  "cloudflare": {
-    "worker": "inkflowstudion",
-    "url": "https://inkflowstudion.inkflowstudio.workers.dev",
-    "accountId": "7060cbff5201ad429533f6fb33964174",
-    "deployCommand": "bun run deploy:cf"
-  }
-}

@@ -14,7 +14,7 @@
     "noEmit": true,
     "types": [
       "vite/client",
-      "@cloudflare/workers-types"
+      "bun"
     ],
     "baseUrl": ".",
     "paths": {

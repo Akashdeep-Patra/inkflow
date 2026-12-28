@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { getVersion } from '../src/server/version'
 
 const BASE = 'http://127.0.0.1:47821'
 const TOKEN = 'e2e-token'
@@ -29,7 +30,7 @@ test('MCP initialize returns server info', async () => {
   })
   expect(result.id).toBe(1)
   expect(result.result.serverInfo.name).toBe('inkflow')
-  expect(result.result.serverInfo.version).toBe('1.0.0')
+  expect(result.result.serverInfo.version).toBe(getVersion())
 })
 
 test('MCP tools list includes version', async () => {
@@ -38,9 +39,9 @@ test('MCP tools list includes version', async () => {
   expect(tools).toContain('version')
 })
 
-test('MCP version tool returns 1.0.0', async () => {
+test('MCP version tool returns the package version', async () => {
   const result = await mcpPost({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'version', arguments: {} } })
-  expect(result.result.structuredContent.data.version).toBe('1.0.0')
+  expect(result.result.structuredContent.data.version).toBe(getVersion())
 })
 
 test('MCP create/get/delete scene roundtrip', async () => {

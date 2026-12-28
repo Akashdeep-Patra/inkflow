@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { bootstrapServer } from '../../src/server/index'
 import { closeServer } from '../../src/server/httpServer'
+import { getVersion } from '../../src/server/version'
 
 const originalHome = process.env.HOME
 
@@ -61,7 +62,7 @@ describe('MCP HTTP endpoint', () => {
       params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'e2e', version: '1.0' } },
     })
     expect(init.result.serverInfo.name).toBe('inkflow')
-    expect(init.result.serverInfo.version).toBe('1.0.0')
+    expect(init.result.serverInfo.version).toBe(getVersion())
 
     // tools list contains version
     const tools = await mcpPost(port, { jsonrpc: '2.0', id: 2, method: 'tools/list' })

@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { embeddedVersion } from "./embedded";
 
 export function getVersion(): string {
+  const embedded = embeddedVersion();
+  if (embedded) return embedded;
   const packageJsonPath = fileURLToPath(new URL("../../package.json", import.meta.url));
   try {
     const raw = fs.readFileSync(packageJsonPath, "utf8");

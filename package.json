@@ -1,6 +1,6 @@
 {
   "name": "inkflow",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "bin": {
     "inkflow": "src/server/cli.ts"
@@ -10,10 +10,10 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build && node scripts/postbuild.mjs",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json",
+    "build:binary": "bun run build && bun scripts/build-binary.ts",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "deploy:cf": "wrangler deploy",
     "test:unit": "vitest run",
     "start": "bun src/server/cli.ts",
     "install:daemon": "bun scripts/install-daemon.mjs",
@@ -23,7 +23,6 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@freebuff/auth": "0.1.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@radix-ui/react-avatar": "^1.3.4",
     "@radix-ui/react-dialog": "^1.3.4",
@@ -43,7 +42,6 @@
     "cmdk": "^1.1.1",
     "hono": "^4.13.0",
     "lucide-react": "^1.89.0",
-    "miniflare": "5.20261110.0-beta",
     "perfect-freehand": "^1.2.3",
     "react": "^19.2.0",
     "react-colorful": "^5.9.0",
@@ -51,23 +49,22 @@
     "roughjs": "^4.6.6",
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.3.5",
+    "ws": "^8.23.4",
     "zod": "^4.6.7",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.64.0",
-    "@cloudflare/workers-types": "^5.20261019.0",
     "@playwright/test": "^1.66.1",
     "@types/bun": "^1.3.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.1.0",
     "@vitest/coverage-v8": "^5.1.2",
     "oxc-transform-react": "0.156.0",
     "tsx": "^4.23.16",
     "typescript": "^5.9.0",
     "vite": "^8.3.0",
-    "vitest": "^5.1.2",
-    "wrangler": "^4.151.0"
+    "vitest": "^5.1.2"
   }
 }
