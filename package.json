@@ -2,7 +2,11 @@
   "name": "inkflow",
   "version": "1.0.0",
   "private": true,
+  "bin": {
+    "inkflow": "src/server/cli.ts"
+  },
   "type": "module",
+  "packageManager": "bun",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build && node scripts/postbuild.mjs",
@@ -11,21 +15,21 @@
     "test:e2e": "playwright test",
     "deploy:cf": "wrangler deploy",
     "test:unit": "vitest run",
+    "start": "bun src/server/cli.ts",
+    "install:daemon": "bun scripts/install-daemon.mjs",
     "test:load": "vitest run tests/load",
-    "test:e2e:agent": "bun scripts/e2e-backup.mjs",
+    "dev:mcp-stdio": "tsx src/server/mcpStdio.ts",
     "test:all": "vitest run && playwright test",
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@freebuff/auth": "0.1.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@radix-ui/react-avatar": "^1.3.4",
     "@radix-ui/react-dialog": "^1.3.4",
     "@radix-ui/react-dropdown-menu": "^2.2.4",
-    "@radix-ui/react-label": "^2.1.20",
     "@radix-ui/react-popover": "^1.3.4",
-    "@radix-ui/react-primitive": "^2.2.3",
     "@radix-ui/react-select": "^2.4.4",
-    "@radix-ui/react-separator": "^1.2.3",
     "@radix-ui/react-slot": "^1.5.3",
     "@radix-ui/react-toast": "^1.2.4",
     "@radix-ui/react-toggle": "^1.2.4",
@@ -39,6 +43,7 @@
     "cmdk": "^1.1.1",
     "hono": "^4.13.0",
     "lucide-react": "^1.89.0",
+    "miniflare": "5.20261110.0-beta",
     "perfect-freehand": "^1.2.3",
     "react": "^19.2.0",
     "react-colorful": "^5.9.0",
@@ -46,6 +51,7 @@
     "roughjs": "^4.6.6",
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.3.5",
+    "zod": "^4.6.7",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
@@ -57,8 +63,8 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.1.0",
     "@vitest/coverage-v8": "^5.1.2",
-    "miniflare": "5.20261110.0-beta",
     "oxc-transform-react": "0.156.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.0",
     "vite": "^8.3.0",
     "vitest": "^5.1.2",

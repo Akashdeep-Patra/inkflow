@@ -17,7 +17,6 @@ session clock, keys and one snapshot.
 Files:
 
 - `src/worker/collab/sessionObject.ts` — the Durable Object
-- `src/worker/collab/sites.ts` — the hosted path: D1 rows plus a realtime room
 - `src/worker/collab/routes.ts` — `/api/sessions` routes on the Hono app
 - `src/client/collab/keys.ts` — ECDSA P-256 keys, sign, verify, hashes
 - `src/client/collab/hostKeyStore.ts` — the host key, in IndexedDB store `collab`

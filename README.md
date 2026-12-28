@@ -153,13 +153,16 @@ src/
     lib/            geometry, SVG renderer, export helpers
     store/          Zustand stores
     styles/         theme tokens
+  routes/           TanStack Start file routes
+  server/           Bun local server, CLI and MCP adapters
   worker/
     app.ts          Hono app: health, session, live-session routes
     auth.ts         session helper and environment bindings
     collab/         routes, Durable Object, protocol
   shared/           types shared by browser and Worker
-docs/               design notes and plans
-scripts/            post-build and e2e scripts
+docs/               design notes
+e2e/                Playwright end-to-end tests
+scripts/            post-build and daemon installer scripts
 tests/              unit tests
 public/             icons and manifest
 ```
@@ -175,14 +178,23 @@ public/             icons and manifest
 | `bun run test:unit` | Run only the unit tests |
 | `bun run test:load` | Run only the load test |
 | `bun run test:e2e` | Run the browser end-to-end tests (Playwright) |
-| `bun run test:e2e:agent` | Run the backup and restore tests (agent-browser) |
 | `bun run test:coverage` | Run the unit and load tests with coverage |
 | `bun run deploy:cf` | Deploy the Worker to Cloudflare |
+
+## Run the local package
+
+Build the web app, then run the Node package:
+
+```bash
+bun run build
+bun run start
+```
+
+The package serves the built web app at `http://127.0.0.1:47821/` and exposes MCP at `http://127.0.0.1:47821/mcp`.
 
 **More docs**
 
 - [`docs/collab-lld.md`](docs/collab-lld.md) — live-session low-level design
-- [`docs/plan.md`](docs/plan.md) — feature spec and status
 - [`docs/editor-actions.md`](docs/editor-actions.md) — editor actions and shortcuts
 - [`docs/backup.md`](docs/backup.md) — backup and restore format
 

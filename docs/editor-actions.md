@@ -19,15 +19,3 @@ All editor commands live in one typed record in `src/client/components/Editor.ts
 
 If step 2 is skipped, the type check fails. If the UI is wired with
 `runAction`, the palette already has the action.
-
-## Sizes and tokens
-
-Controls use the shared scale in `src/client/style.css`:
-
-- Heights: `--control-xs` 24, `--control-sm` 28, `--control-md` 32,
-  `--control-lg` 36, `--control-xl` 40.
-- Radii: `--radius-sm` 6, `--radius-md` 8, `--radius-lg` 10.
-- Space between controls: `--control-gap` 8.
-
-Buttons, icon buttons, inputs, the search box and the editor tool bar all use
-these tokens.

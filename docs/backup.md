@@ -24,7 +24,7 @@ secret-key signature.
 - **Restore backup** in the sidebar opens a ZIP. The app checks the hashes,
   then replaces all local scenes, comments, shape packs, settings and
   preferences, and reloads.
-- **Restore from folder** in Settings does the same from a selected folder.
+- **Restore from folder** in the dashboard restore menu does the same from a selected folder.
 
 Code: `src/client/lib/backup.ts` (payload, hashes), `src/client/lib/zip.ts`
 (ZIP reader and writer), `api.exportBackup` and `api.restoreBackup`.
