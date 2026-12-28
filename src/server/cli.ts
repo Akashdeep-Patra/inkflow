@@ -15,6 +15,11 @@ function argValue(name: string): string | undefined {
   if (index !== -1 && index + 1 < process.argv.length) return process.argv[index + 1];
   return undefined;
 }
+if (process.argv.includes("--version") || process.argv.includes("-v")) {
+  console.log(getVersion());
+  process.exit(0);
+}
+
 const portArg = argValue("--port");
 const port = Number(portArg ?? process.env.INKFLOW_PORT ?? 47821);
 const hostArg = argValue("--host");
@@ -23,8 +28,8 @@ const idleArg = argValue("--idle");
 const idleTimeout = Number(idleArg ?? process.env.INKFLOW_IDLE_TIMEOUT ?? 0) || undefined;
 const dataRoot = process.env.INKFLOW_DATA_DIR ?? path.join(os.tmpdir(), "inkflow");
 const packageRoot = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
-const workerDir = process.env.INKFLOW_WORKER_DIR ?? path.join(packageRoot, "dist");
-const staticDir = process.env.INKFLOW_STATIC_DIR ?? path.join(workerDir, "client");
+const appDir = process.env.INKFLOW_APP_DIR ?? path.join(packageRoot, "dist");
+const staticDir = process.env.INKFLOW_STATIC_DIR ?? path.join(appDir, "client");
 
 const store = new FileSceneStore({ root: dataRoot });
 const registry = new CommandRegistry();
@@ -44,13 +49,13 @@ const handle = bootstrapServer({
   store,
   registry,
   staticDir,
-  workerDir,
+  appDir,
   token: process.env.INKFLOW_TOKEN,
   idleTimeout,
 });
 
 async function shutdown() {
-  await handle.workerBridge?.dispose();
+  handle.sessions.dispose();
   handle.httpServer.close();
   process.exit(0);
 }

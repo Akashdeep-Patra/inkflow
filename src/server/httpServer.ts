@@ -1,6 +1,8 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import type { Duplex } from "node:stream";
+import { embeddedAsset } from "./embedded";
 
 export type HttpServerOptions = {
   port: number;
@@ -11,7 +13,9 @@ export type HttpServerOptions = {
   staticDir?: string;
   onHealth?: () => unknown;
   onMcp?: (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void> | void;
+  onApi?: (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void> | void;
   onFallback?: (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void> | void;
+  onUpgrade?: (req: http.IncomingMessage, socket: Duplex, head: Buffer) => Promise<void> | void;
 };
 
 export function createHttpServer(options: HttpServerOptions): http.Server {
@@ -65,6 +69,16 @@ export function createHttpServer(options: HttpServerOptions): http.Server {
       res.end("MCP not configured");
       return;
     }
+    if (url === "/api" || url.startsWith("/api/") || url.startsWith("/api?")) {
+      if (options.onApi) {
+        await options.onApi(req, res);
+        return;
+      }
+      res.statusCode = 404;
+      res.setHeader("Content-Type", "text/plain");
+      res.end("Not found");
+      return;
+    }
     if (options.staticDir) {
       const served = await serveStatic(req, res, options.staticDir);
       if (served) return;
@@ -77,6 +91,11 @@ export function createHttpServer(options: HttpServerOptions): http.Server {
     res.setHeader("Content-Type", "text/plain");
     res.end("Not found");
   });
+  if (options.onUpgrade) {
+    server.on("upgrade", (req, socket, head) => {
+      void options.onUpgrade?.(req, socket, head);
+    });
+  }
   server.listen(options.port, host);
   return server;
 }
@@ -100,6 +119,16 @@ async function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, 
     res.statusCode = 403;
     res.end("Forbidden");
     return true;
+  }
+  const embedded = embeddedAsset(pathname);
+  if (embedded && typeof Bun !== "undefined") {
+    const blob = Bun.file(embedded);
+    if (await blob.exists()) {
+      res.statusCode = 200;
+      res.setHeader("Content-Type", blob.type || "application/octet-stream");
+      res.end(Buffer.from(await blob.arrayBuffer()));
+      return true;
+    }
   }
   if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
     return false;

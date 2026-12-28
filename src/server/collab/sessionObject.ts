@@ -1,10 +1,14 @@
+import { Buffer } from 'node:buffer'
+import type { IncomingMessage } from 'node:http'
+import type { Duplex } from 'node:stream'
+import { WebSocketServer, type WebSocket } from 'ws'
 import type { SceneContent, SceneElement } from '../../shared/types'
 
 /**
- * One Durable Object per live session. It does control only: signalling,
- * the peer tree, the session clock, keys and one scene snapshot. Drawing
- * data travels between browsers; the only exception is the relay fallback
- * for a peer whose WebRTC channel did not open.
+ * One live session. It does control only: signalling, the peer tree, the
+ * session clock, keys and one scene snapshot. Drawing data travels between
+ * browsers; the only exception is the relay fallback for a peer whose
+ * WebRTC channel did not open.
  */
 
 export type CollabRole = 'host' | 'hub' | 'leaf' | 'viewer'
@@ -66,6 +70,32 @@ export const HANDOVER_WAIT = 10_000
 const HOST_IDLE = 3 * 60 * 1000
 /** A host quiet for this long leaves its seat open for a new connection. */
 const HOST_STALE = 90_000
+/** An ended session row is kept this long so late joins still get 410. */
+const ENDED_TTL = 30 * 60 * 1000
+
+const wss = new WebSocketServer({ noServer: true })
+
+const STATUS_TEXT: Record<number, string> = {
+  401: 'Unauthorized',
+  403: 'Forbidden',
+  404: 'Not Found',
+  410: 'Gone',
+  426: 'Upgrade Required',
+  429: 'Too Many Requests',
+}
+
+/** Answer a refused WebSocket upgrade with a plain HTTP error. */
+export function rejectUpgrade(socket: Duplex, status: number, error: string): void {
+  const body = JSON.stringify({ error })
+  socket.write(
+    `HTTP/1.1 ${status} ${STATUS_TEXT[status] ?? 'Error'}\r\n` +
+      'Content-Type: application/json\r\n' +
+      `Content-Length: ${Buffer.byteLength(body)}\r\n` +
+      'Connection: close\r\n\r\n' +
+      body,
+  )
+  socket.destroy()
+}
 
 /**
  * Why a guest may not take the host seat, or null when it may. The rule is
@@ -106,10 +136,7 @@ const json = (value: unknown, status = 200) =>
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
   })
 
-const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
-
-export class CollabSession implements DurableObject {
-  private state: DurableObjectState
+export class CollabSession {
   private session: SessionRow | null = null
   private peers = new Map<string, Peer>()
   private tickets = new Map<string, Ticket>()
@@ -119,23 +146,12 @@ export class CollabSession implements DurableObject {
   private lastParents = ''
   private rates = new Map<string, { start: number; count: number }>()
   private hostAwayAt: number | null = null
+  private alarmTimer: ReturnType<typeof setTimeout> | null = null
+  private cleanupTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly onDispose: () => void
 
-  constructor(state: DurableObjectState) {
-    this.state = state
-    state.blockConcurrencyWhile(async () => {
-      this.session = (await state.storage.get<SessionRow>('session')) ?? null
-      this.snapshot = (await state.storage.get<SceneContent>('snapshot')) ?? null
-      this.seq = (await state.storage.get<number>('seq')) ?? 0
-      this.seats = (await state.storage.get<Record<string, Seat>>('seats')) ?? {}
-      if (this.session && !this.session.endedAt) {
-        // A restarted object has no sockets, so the host is away. Keep the
-        // time it left, so the takeover wait survives hibernation.
-        const stored = await state.storage.get<number>('hostAwayAt')
-        this.hostAwayAt = stored ?? Date.now()
-        if (!stored) await state.storage.put('hostAwayAt', this.hostAwayAt)
-        await this.armAlarm()
-      }
-    })
+  constructor(onDispose: () => void = () => {}) {
+    this.onDispose = onDispose
   }
 
   // ---- HTTP -----------------------------------------------------------------
@@ -150,7 +166,6 @@ export class CollabSession implements DurableObject {
     if (url.pathname.endsWith('/snapshot')) return this.saveSnapshot(request)
     if (url.pathname.endsWith('/end')) return this.end(request)
     if (url.pathname.endsWith('/handover')) return this.handover(request)
-    if (url.pathname.endsWith('/socket')) return this.socket(request)
     return json({ error: 'Unknown session action.' }, 404)
   }
 
@@ -186,8 +201,7 @@ export class CollabSession implements DurableObject {
     this.session = session
     this.snapshot = this.cleanContent(body.content) ?? { elements: [], appState: {} }
     this.seq = 0
-    await this.state.storage.put({ session, snapshot: this.snapshot, seq: this.seq })
-    await this.armAlarm()
+    this.armAlarm()
     return json({
       session: {
         id: session.id,
@@ -222,7 +236,6 @@ export class CollabSession implements DurableObject {
       claimedAt: null,
       createdAt: Date.now(),
     }
-    await this.state.storage.put('seats', this.seats)
     return json({ seatToken, name }, 201)
   }
 
@@ -245,7 +258,6 @@ export class CollabSession implements DurableObject {
     if (!seatToken) return json({ error: 'An invite is required.' }, 400)
     const hash = await sha256Hex(seatToken)
     delete this.seats[hash]
-    await this.state.storage.put('seats', this.seats)
     for (const peer of [...this.peers.values()]) {
       if (peer.seat === hash) void this.drop(peer.peerId, 'invite removed')
     }
@@ -301,7 +313,6 @@ export class CollabSession implements DurableObject {
       if (!seat.claimId) {
         seat.claimId = claimId || crypto.randomUUID()
         seat.claimedAt = Date.now()
-        await this.state.storage.put('seats', this.seats)
       }
       seatName = seat.name
     }
@@ -355,7 +366,6 @@ export class CollabSession implements DurableObject {
     if (!content) return json({ error: 'Invalid scene content.' }, 400)
     this.snapshot = content
     this.seq = Math.max(this.seq, Number(parsed.seq) || 0)
-    await this.state.storage.put({ snapshot: content, seq: this.seq })
     return json({ ok: true, seq: this.seq })
   }
 
@@ -367,7 +377,7 @@ export class CollabSession implements DurableObject {
     if (!body?.nonce || !body.sig) return json({ error: 'A signed nonce is required.' }, 400)
     const ok = await verifySignature(this.session.hostPublicKey, body.nonce, body.sig)
     if (!ok) return json({ error: 'Only the host can end the session.' }, 403)
-    await this.finish(body.reason === 'expired' ? 'expired' : 'host')
+    this.finish(body.reason === 'expired' ? 'expired' : 'host')
     return json({ ok: true })
   }
 
@@ -417,8 +427,6 @@ export class CollabSession implements DurableObject {
     session.epoch += 1
     peer.role = 'host'
     this.hostAwayAt = null
-    await this.state.storage.put('session', session)
-    await this.state.storage.delete('hostAwayAt')
     this.broadcast({
       t: 'host-changed',
       host: peer.peerId,
@@ -429,24 +437,23 @@ export class CollabSession implements DurableObject {
     await this.retree()
   }
 
-  private async socket(request: Request): Promise<Response> {
-    const url = new URL(request.url)
+  /**
+   * Upgrade a validated live-session socket. The join ticket is checked
+   * here, then the socket joins the peer tree.
+   */
+  async upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+    const url = new URL(req.url ?? '/', 'http://localhost')
     const ticket = url.searchParams.get('ticket') || ''
     const peerId = url.searchParams.get('peer') || ''
     const pubkey = url.searchParams.get('pubkey') || ''
-    if (request.headers.get('Upgrade') !== 'websocket')
-      return json({ error: 'Expected a WebSocket upgrade.' }, 426)
+    if (req.headers.upgrade?.toLowerCase() !== 'websocket')
+      return rejectUpgrade(socket, 426, 'Expected a WebSocket upgrade.')
     const record = this.tickets.get(ticket)
     if (!record || record.exp < Date.now() || record.peerId !== peerId)
-      return json({ error: 'The join ticket has expired.' }, 401)
-    if (this.session?.endedAt) return json({ error: 'This session has ended.' }, 410)
-    if (this.peers.size >= 40) return json({ error: 'This session is full.' }, 429)
+      return rejectUpgrade(socket, 401, 'The join ticket has expired.')
+    if (this.session?.endedAt) return rejectUpgrade(socket, 410, 'This session has ended.')
+    if (this.peers.size >= 40) return rejectUpgrade(socket, 429, 'This session is full.')
     this.tickets.delete(ticket)
-
-    const pair = new WebSocketPair()
-    const client = pair[0]
-    const server = pair[1]
-    server.accept()
 
     const keyHash = await sha256Hex(pubkey)
     const role: CollabRole = roleForJoiningKey({
@@ -456,17 +463,6 @@ export class CollabSession implements DurableObject {
     })
     const isHost = role === 'host'
     const fallbackName = role === 'host' ? 'Host' : role === 'viewer' ? 'Viewer' : 'Guest'
-    const peer: Peer = {
-      peerId,
-      name: (record.name || fallbackName).slice(0, 40),
-      role,
-      pubkey,
-      seat: record.seat,
-      joinedAt: Date.now(),
-      lastSeen: Date.now(),
-      rtt: 0,
-      socket: server,
-    }
     // The same tab can come back on a new socket. Close the old one; its
     // close handler ignores the event because the socket no longer matches.
     const previous = this.peers.get(peerId)
@@ -477,43 +473,52 @@ export class CollabSession implements DurableObject {
         /* already closed */
       }
     }
-    this.peers.set(peerId, peer)
-    if (isHost && this.hostAwayAt) {
-      this.hostAwayAt = null
-      await this.state.storage.delete('hostAwayAt')
-      this.broadcast({ t: 'host-back' }, peerId)
-      await this.armAlarm()
-    }
-
-    this.send(peer, {
-      t: 'welcome',
-      selfId: peerId,
-      role: peer.role,
-      epoch: this.session?.epoch ?? 1,
-      permission: this.session?.permission ?? 'view',
-      sceneId: this.session?.sceneId ?? '',
-      expiresAt: this.session?.expiresAt ?? 0,
-      seq: this.seq,
-      snapshot: this.snapshot,
-      peers: this.peerList(),
-      // A guest that joins or reloads while the host is away must know it,
-      // so it can offer to take the seat.
-      hostAway: Boolean(this.hostAwayAt),
-    })
-    this.broadcast({ t: 'peer-join', peer: this.publicPeer(peer) }, peerId)
-    void this.retree()
-
-    server.addEventListener('message', (event) => {
-      try {
-        this.onMessage(peer, String(event.data))
-      } catch {
-        /* a broken message never takes the room down */
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const peer: Peer = {
+        peerId,
+        name: (record.name || fallbackName).slice(0, 40),
+        role,
+        pubkey,
+        seat: record.seat,
+        joinedAt: Date.now(),
+        lastSeen: Date.now(),
+        rtt: 0,
+        socket: ws,
       }
-    })
-    server.addEventListener('close', () => void this.drop(peerId, 'closed', server))
-    server.addEventListener('error', () => void this.drop(peerId, 'error', server))
+      this.peers.set(peerId, peer)
+      if (isHost && this.hostAwayAt) {
+        this.hostAwayAt = null
+        this.broadcast({ t: 'host-back' }, peerId)
+        this.armAlarm()
+      }
+      this.send(peer, {
+        t: 'welcome',
+        selfId: peerId,
+        role: peer.role,
+        epoch: this.session?.epoch ?? 1,
+        permission: this.session?.permission ?? 'view',
+        sceneId: this.session?.sceneId ?? '',
+        expiresAt: this.session?.expiresAt ?? 0,
+        seq: this.seq,
+        snapshot: this.snapshot,
+        peers: this.peerList(),
+        // A guest that joins or reloads while the host is away must know it,
+        // so it can offer to take the seat.
+        hostAway: Boolean(this.hostAwayAt),
+      })
+      this.broadcast({ t: 'peer-join', peer: this.publicPeer(peer) }, peerId)
+      void this.retree()
 
-    return new Response(null, { status: 101, webSocket: client })
+      ws.on('message', (data) => {
+        try {
+          this.onMessage(peer, data.toString())
+        } catch {
+          /* a broken message never takes the room down */
+        }
+      })
+      ws.on('close', () => void this.drop(peerId, 'closed', ws))
+      ws.on('error', () => void this.drop(peerId, 'error', ws))
+    })
   }
 
   // ---- WebSocket messages ---------------------------------------------------
@@ -575,7 +580,6 @@ export class CollabSession implements DurableObject {
           },
           peer.peerId,
         )
-        void this.state.storage.put('seq', this.seq)
         return
       }
       case 'cur': {
@@ -617,9 +621,8 @@ export class CollabSession implements DurableObject {
     // loss must not kill the room, so guests wait for the host to return.
     if (peer.role === 'host') {
       this.hostAwayAt = Date.now()
-      await this.state.storage.put('hostAwayAt', this.hostAwayAt)
       this.broadcast({ t: 'host-away' })
-      await this.armAlarm()
+      this.armAlarm()
       return
     }
     this.broadcast({ t: 'peer-leave', peer: peerId })
@@ -654,7 +657,6 @@ export class CollabSession implements DurableObject {
     if (signature === this.lastParents) return
     this.lastParents = signature
     this.session.epoch += 1
-    await this.state.storage.put('session', this.session)
 
     const children = new Map<string, string[]>()
     for (const [child, parent] of parents) {
@@ -729,7 +731,7 @@ export class CollabSession implements DurableObject {
       return json({ error: 'This link is not a live session.' }, 404)
     if (this.session.endedAt) return json({ error: 'This session has ended.' }, 410)
     if (Date.now() > this.session.expiresAt) {
-      void this.finish('expired')
+      this.finish('expired')
       return json({ error: 'This session has expired.' }, 410)
     }
     return null
@@ -764,11 +766,10 @@ export class CollabSession implements DurableObject {
     return out
   }
 
-  private async finish(reason: string) {
+  private finish(reason: string) {
     if (!this.session || this.session.endedAt) return
     this.session.endedAt = Date.now()
     this.session.endReason = reason
-    await this.state.storage.put({ session: this.session, snapshot: null })
     this.broadcast({ t: 'session-end', reason })
     for (const peer of this.peers.values()) {
       try {
@@ -780,19 +781,27 @@ export class CollabSession implements DurableObject {
     this.peers.clear()
     this.snapshot = null
     this.seats = {}
-    await this.state.storage.put('seats', this.seats)
-    await this.state.storage.setAlarm(Date.now() + 30 * 60 * 1000)
+    // Keep the ended row a while so late joins still get 410, then remove it.
+    if (this.cleanupTimer) clearTimeout(this.cleanupTimer)
+    this.cleanupTimer = setTimeout(() => {
+      this.dispose()
+      this.onDispose()
+    }, ENDED_TTL)
+    this.cleanupTimer.unref?.()
   }
 
-  private async armAlarm() {
+  private armAlarm() {
     const times = [this.session?.expiresAt ?? Date.now() + 60_000, Date.now() + 60_000]
-    await this.state.storage.setAlarm(Math.min(...times) + 500)
+    const at = Math.min(...times) + 500
+    if (this.alarmTimer) clearTimeout(this.alarmTimer)
+    this.alarmTimer = setTimeout(() => this.alarm(), Math.max(0, at - Date.now()))
+    this.alarmTimer.unref?.()
   }
 
-  async alarm() {
+  private alarm() {
     if (!this.session || this.session.endedAt) return
     if (Date.now() >= this.session.expiresAt) {
-      await this.finish('expired')
+      this.finish('expired')
       return
     }
     const now = Date.now()
@@ -802,7 +811,23 @@ export class CollabSession implements DurableObject {
       const limit = peer.role === 'host' ? HOST_IDLE : PEER_IDLE
       if (now - peer.lastSeen > limit) void this.drop(peer.peerId, 'idle')
     }
-    await this.armAlarm()
+    this.armAlarm()
+  }
+
+  /** Stop timers and close every socket. Called on server shutdown. */
+  dispose(): void {
+    if (this.alarmTimer) clearTimeout(this.alarmTimer)
+    if (this.cleanupTimer) clearTimeout(this.cleanupTimer)
+    this.alarmTimer = null
+    this.cleanupTimer = null
+    for (const peer of this.peers.values()) {
+      try {
+        peer.socket.close(1001, 'Server shutting down')
+      } catch {
+        /* gone */
+      }
+    }
+    this.peers.clear()
   }
 }
 
@@ -822,7 +847,7 @@ function randomHex(bytes: number): string {
 }
 
 /** SHA-256 of the key text, hex. The route stores the same value. */
-async function sha256Hex(text: string): Promise<string> {
+export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }

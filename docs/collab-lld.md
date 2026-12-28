@@ -1,14 +1,14 @@
 # Live collaboration: low-level design
 
-Design G from the plan: a WebRTC star until 8 peers, then two sub-hubs. Drawing data
-travels between browsers. The server does control only: signalling, the peer tree, the
-session clock, keys and one snapshot.
+A WebRTC star until 8 peers, then two sub-hubs. Drawing data travels between
+browsers. The server does control only: signalling, the peer tree, the session
+clock, keys and one snapshot.
 
 ## 1. Objects and roles
 
 | Object | Where | Job |
 | --- | --- | --- |
-| `CollabSession` | Durable Object, one per session | Signalling, tree shape, clock, keys, snapshot |
+| `CollabSession` | Session object, one per session | Signalling, tree shape, clock, keys, snapshot |
 | Host | the browser that starts the session | The only writer. Assigns `seq`. Saves the scene. |
 | Hub | a promoted guest | Forwards ops to its leaves, cursors up to the host |
 | Leaf | a normal guest | Sends intents to its parent, draws what it receives |
@@ -16,8 +16,8 @@ session clock, keys and one snapshot.
 
 Files:
 
-- `src/worker/collab/sessionObject.ts` — the Durable Object
-- `src/worker/collab/routes.ts` — `/api/sessions` routes on the Hono app
+- `src/server/collab/sessionObject.ts` — the session object
+- `src/server/collab/routes.ts` — `/api/sessions` routes on the Hono app
 - `src/client/collab/keys.ts` — ECDSA P-256 keys, sign, verify, hashes
 - `src/client/collab/hostKeyStore.ts` — the host key, in IndexedDB store `collab`
 - `src/client/collab/session.ts` — start, join, end, snapshot, socket URL
@@ -29,7 +29,7 @@ Files:
 - `src/client/components/PresenceBar.tsx` — the floating people bar
 - `src/routes/l/$token.tsx` — the named guest link page
 
-## 2. Durable Object state
+## 2. Session object state
 
 | Key | Shape | Notes |
 | --- | --- | --- |
@@ -51,8 +51,8 @@ no open socket leaves its seat open, so a reload or a new connection can take it
 
 There is no database. A session record is the object's own state: the hashed
 token, the host public key, the invites, the peers and the last snapshot.
-The object drops all of it when the session ends, and Cloudflare removes an
-unused object after a short idle time.
+The object drops all of it when the session ends, and the local server removes
+an unused object after a short idle time.
 
 The scene itself never reaches the server as saved data. The host browser keeps
 it in IndexedDB. The object only holds one snapshot so a guest that joins late
@@ -255,5 +255,5 @@ the scene with the guest's shape in it.
 - TURN. Only Google STUN is configured; a strict network falls back to the relay.
 - A debug overlay with role, epoch, parent and seq. The object sends everything needed
   and `handle.stats()` returns it, but the UI does not show it yet.
-- Nothing else on the server. A host other than Cloudflare would need its own
-  always-on process for the object.
+- Nothing else on the server. Live sessions run in the local server's session
+  runtime. Sharing across machines needs a reachable host.

@@ -1,4 +1,4 @@
-// Shared types for the native app server layer.
+// Shared types for the local package server layer.
 
 export type CommandMeta = {
   title: string;
