@@ -200,6 +200,49 @@ export function saveInvites(token: string, list: LiveInvite[]): void {
   }
 }
 
+/**
+ * A guest asks for the host seat. The object checks the signature and that
+ * the host is away, then trusts this key for the rest of the session.
+ */
+export async function requestHandover(
+  token: string,
+  peerId: string,
+  keyPair: KeyPairJwk,
+): Promise<void> {
+  const nonce = randomId(24)
+  const sig = await signText(keyPair, nonce)
+  const response = await fetch(`/api/sessions/${encodeURIComponent(token)}/handover`, {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({ peerId, pubkey: publicKeyText(keyPair.publicKey), nonce, sig }),
+  })
+  if (!response.ok) throw new SessionRefused(await readError(response), response.status)
+}
+
+/** A guest that took the host seat keeps its key across a reload. */
+function sessionKeyName(token: string): string {
+  return `inkflow.collab.key.${token}`
+}
+
+export function saveSessionKey(token: string, keyPair: KeyPairJwk): void {
+  try {
+    sessionStorage.setItem(sessionKeyName(token), JSON.stringify(keyPair))
+  } catch {
+    /* storage can be off */
+  }
+}
+
+export function savedSessionKey(token: string): KeyPairJwk | null {
+  try {
+    const raw = sessionStorage.getItem(sessionKeyName(token))
+    if (!raw) return null
+    const key = JSON.parse(raw) as KeyPairJwk
+    return key?.publicKey && key?.privateKey ? key : null
+  } catch {
+    return null
+  }
+}
+
 export async function endLiveSession(token: string, keyPair: KeyPairJwk, reason = 'host'): Promise<void> {
   const nonce = randomId(24)
   const sig = await signText(keyPair, nonce)

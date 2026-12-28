@@ -17,7 +17,6 @@ session clock, keys and one snapshot.
 Files:
 
 - `src/worker/collab/sessionObject.ts` — the Durable Object
-- `src/worker/collab/sites.ts` — the hosted path: D1 rows plus a realtime room
 - `src/worker/collab/routes.ts` — `/api/sessions` routes on the Hono app
 - `src/client/collab/keys.ts` — ECDSA P-256 keys, sign, verify, hashes
 - `src/client/collab/hostKeyStore.ts` — the host key, in IndexedDB store `collab`
@@ -180,6 +179,28 @@ random seat token, keeps only its hash, and the browser shows the link
   "Selecting", "Typing" and so on. A peer with no cursor for 4 s shows "Away".
 - Cursors are drawn as a coloured arrow with a pill: the mark, the name and the activity.
 
+## 6d. Host handover
+
+A guest can take the host seat when the host is gone, so a session does not stall
+until its time limit.
+
+- After the host has been away for 10 s, the Share dialog of each editing guest shows
+  **Take over as host** with a 10 s countdown.
+- The guest sends `POST /api/sessions/:token/handover` with its `peerId`, public key,
+  a nonce and a signature over the nonce.
+- The object accepts the call only when the session is live, permission is `edit`, the
+  caller is a connected editor, no host peer is connected, and the host has been away
+  for at least 10 s (`handoverRefusal`). A view-only session has nothing to hand over.
+- On success the object sets `hostPublicKey` and `hostKeyHash` to the caller's key,
+  raises `epoch`, clears the away time and broadcasts `host-changed`.
+- The new host starts from the room's `seq`, sends a full state (`replace`) to every
+  peer, and from then on signs snapshots, invites and the end call with its own key.
+- The guest's key is kept in `sessionStorage`, so a reload of that tab stays the host.
+- The old host browser returns as a normal guest: its old key no longer matches
+  `hostKeyHash`, so it cannot invite, set the snapshot or end the session.
+- `hostAwayAt` is stored in the object, so the wait survives a restart or hibernation.
+  A guest that joins or reloads while the host is away learns it from `welcome`.
+
 ## 7. Access rule
 
 1. `POST /api/sessions` takes the host public key and the first snapshot. The host key
@@ -207,7 +228,7 @@ the scene with the guest's shape in it.
 
 | Case | Behaviour |
 | --- | --- |
-| Host tab closes | Guests see "Host reconnecting…" and cannot edit. The room waits until the session time limit, so a closed lid, a lost network or a laptop that sleeps does not end the session. A host that comes back with its key resumes. A hidden but open host tab is throttled, not gone, so it keeps the session. |
+| Host tab closes | Guests see "Host reconnecting…" and cannot edit. The room waits until the session time limit, so a closed lid, a lost network or a laptop that sleeps does not end the session. A host that comes back with its key resumes. After 10 s an editing guest may take the seat (section 6d). A hidden but open host tab is throttled, not gone, so it keeps the session. |
 | Second host tab | Refused with `409 host-busy`: one writer per session. A host that was quiet for 90 s or lost its socket does not block the seat: the returning tab takes it over. |
 | Host reload | The tab resumes with its `sessionStorage` token and key, so peers stay connected. The same tab keeps its `peerId`, and a join with that id may take the host seat even while the old entry looks alive. |
 | Host tab sleeps or freezes | The browser throttles a hidden tab, so its socket can die without a close event. On `visibilitychange` the client trusts a socket only if the server sent a frame in the last 45 s; otherwise it joins again with a fresh ticket. A close of the old socket never drops the new peer that took the same `peerId`. |
@@ -232,7 +253,6 @@ the scene with the guest's shape in it.
 ## 10. What is not built yet
 
 - TURN. Only Google STUN is configured; a strict network falls back to the relay.
-- Host handover. The plan says no host, no session.
 - A debug overlay with role, epoch, parent and seq. The object sends everything needed
   and `handle.stats()` returns it, but the UI does not show it yet.
 - Nothing else on the server. A host other than Cloudflare would need its own

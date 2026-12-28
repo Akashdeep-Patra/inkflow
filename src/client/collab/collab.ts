@@ -6,6 +6,9 @@ import {
   joinLiveSession,
   openSessionSocket,
   pushSnapshot,
+  requestHandover,
+  saveSessionKey,
+  savedSessionKey,
   SessionRefused,
   type JoinTicket,
   type SessionSocket,
@@ -30,6 +33,8 @@ export type CollabSessionInfo = {
   selfId: string
   expiresAt: number
   permission: 'view' | 'edit'
+  /** The key this browser signs with. It is the host key after a handover. */
+  keyPair?: KeyPairJwk
 }
 
 export type CollabOptions = {
@@ -54,6 +59,8 @@ export type CollabOptions = {
 export type CollabHandle = {
   sendLocalOps: (ops: CollabOp[]) => void
   setCursor: (x: number, y: number, tool?: string) => void
+  /** Ask for the host seat while the host is away. */
+  takeHost: () => Promise<void>
   end: () => Promise<void>
   close: () => void
   stats: () => {
@@ -256,7 +263,13 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
         links.delete(peerId)
       }
     }
-    opts.onSession({ role, selfId, expiresAt: ticket?.expiresAt ?? 0, permission: ticket?.permission ?? 'view' })
+    opts.onSession({
+      role,
+      selfId,
+      expiresAt: ticket?.expiresAt ?? 0,
+      permission: ticket?.permission ?? 'view',
+      keyPair: role === 'host' ? ticket?.keyPair : undefined,
+    })
   }
 
   function handleMessage(message: Wire) {
@@ -294,12 +307,14 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
         if (message.snapshot && role !== 'host') {
           opts.onSnapshot(message.snapshot as SceneContent, seq)
         }
+        if (role !== 'host') opts.onHostAway?.(message.hostAway === true)
         opts.onStatus('live')
         opts.onSession({
           role,
           selfId,
           expiresAt: Number(message.expiresAt ?? 0),
           permission: (message.permission as 'view' | 'edit') ?? 'view',
+          keyPair: role === 'host' ? ticket?.keyPair : undefined,
         })
         return
       }
@@ -364,6 +379,45 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
         if (role !== 'host') opts.onHostAway?.(false)
         return
       }
+      case 'host-changed': {
+        const hostId = String(message.host ?? '')
+        if (!hostId) return
+        for (const [peerId, peer] of peers) {
+          if (peerId === hostId) peer.role = 'host'
+          else if (peer.role === 'host') peer.role = 'leaf'
+        }
+        emitPeers()
+        opts.onHostAway?.(false)
+        if (hostId === selfId) {
+          // This browser holds the seat now: it is the writer and the source
+          // of the snapshot, so it starts from the room's op number.
+          role = 'host'
+          seq = Math.max(seq, Number(message.seq ?? 0))
+          lastSeq = seq
+          rememberSeq()
+          fullSent.clear()
+          opts.onStatus('live')
+          opts.onSession({
+            role,
+            selfId,
+            expiresAt: ticket?.expiresAt ?? 0,
+            permission: ticket?.permission ?? 'view',
+            keyPair: ticket?.keyPair,
+          })
+          for (const peerId of peers.keys()) if (peerId !== selfId) sendFull(peerId)
+          return
+        }
+        if (role === 'host') {
+          role = 'leaf'
+          opts.onSession({
+            role,
+            selfId,
+            expiresAt: ticket?.expiresAt ?? 0,
+            permission: ticket?.permission ?? 'view',
+          })
+        }
+        return
+      }
       case 'session-end': {
         ended = true
         if (role !== 'host') opts.onHostAway?.(false)
@@ -384,10 +438,12 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
     if (closed || ended) return
     try {
       if (!isRetry || !ticket)
-        ticket = await joinLiveSession(opts.token, opts.name, opts.keyPair, {
-          seat: opts.seat,
-          claimId: opts.claimId,
-        })
+        ticket = await joinLiveSession(
+          opts.token,
+          opts.name,
+          opts.keyPair ?? savedSessionKey(opts.token) ?? undefined,
+          { seat: opts.seat, claimId: opts.claimId },
+        )
       // A StrictMode remount, or an early close, must not open a second socket.
       if (closed || ended) return
       const keyText = publicKeyText(ticket.keyPair.publicKey)
@@ -518,6 +574,12 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
       if (now - lastCursorAt < CURSOR_MS) return
       lastCursorAt = now
       send({ t: 'cur', x, y, tool })
+    },
+    async takeHost() {
+      if (!ticket || !selfId) throw new Error('Join the session first.')
+      await requestHandover(opts.token, selfId, ticket.keyPair)
+      // Keep the key, so a reload of this tab stays the host.
+      saveSessionKey(opts.token, ticket.keyPair)
     },
     async end() {
       ended = true

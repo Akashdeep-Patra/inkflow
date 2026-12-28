@@ -8,7 +8,7 @@ Sketch ideas, plan with your team and share a live link. Your drawings stay on y
 
 <br/>
 
-<a href="https://inflowstudio.inkflowstudio.workers.dev"><img alt="Try Inkflow live" src="https://img.shields.io/badge/TRY_IT_LIVE-inflowstudio.inkflowstudio.workers.dev-bc5509?style=for-the-badge&labelColor=1a1a1a" /></a>
+<a href="https://inkflowstudion.inkflowstudio.workers.dev"><img alt="Try Inkflow live" src="https://img.shields.io/badge/TRY_IT_LIVE-inkflowstudion.inkflowstudio.workers.dev-bc5509?style=for-the-badge&labelColor=1a1a1a" /></a>
 <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/LICENSE-MIT-bc5509?style=for-the-badge&labelColor=1a1a1a" /></a>
 <a href="https://github.com/Akashdeep-Patra/inkflow/issues"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-WELCOME-bc5509?style=for-the-badge&labelColor=1a1a1a" /></a>
 
@@ -69,7 +69,7 @@ Sketch ideas, plan with your team and share a live link. Your drawings stay on y
 ## Try it in 30 seconds
 
 ### Use it now
-👉 **[inflowstudio.inkflowstudio.workers.dev](https://inflowstudio.inkflowstudio.workers.dev)**
+👉 **[inkflowstudion.inkflowstudio.workers.dev](https://inkflowstudion.inkflowstudio.workers.dev)**
 
 No account. No install. Your scenes stay in that browser.
 
@@ -153,13 +153,16 @@ src/
     lib/            geometry, SVG renderer, export helpers
     store/          Zustand stores
     styles/         theme tokens
+  routes/           TanStack Start file routes
+  server/           Bun local server, CLI and MCP adapters
   worker/
     app.ts          Hono app: health, session, live-session routes
     auth.ts         session helper and environment bindings
     collab/         routes, Durable Object, protocol
   shared/           types shared by browser and Worker
-docs/               design notes and plans
-scripts/            post-build and e2e scripts
+docs/               design notes
+e2e/                Playwright end-to-end tests
+scripts/            post-build and daemon installer scripts
 tests/              unit tests
 public/             icons and manifest
 ```
@@ -171,14 +174,27 @@ public/             icons and manifest
 | `bun run dev` | Start the local dev server on `127.0.0.1` |
 | `bun run build` | Build the browser app and the Worker |
 | `bun run typecheck` | Type-check browser and Worker code |
-| `bun test` | Run the unit tests |
-| `bun run test:e2e` | Run the backup and restore tests |
+| `bun run test` | Run the unit and load tests (Vitest) |
+| `bun run test:unit` | Run only the unit tests |
+| `bun run test:load` | Run only the load test |
+| `bun run test:e2e` | Run the browser end-to-end tests (Playwright) |
+| `bun run test:coverage` | Run the unit and load tests with coverage |
 | `bun run deploy:cf` | Deploy the Worker to Cloudflare |
+
+## Run the local package
+
+Build the web app, then run the Node package:
+
+```bash
+bun run build
+bun run start
+```
+
+The package serves the built web app at `http://127.0.0.1:47821/` and exposes MCP at `http://127.0.0.1:47821/mcp`.
 
 **More docs**
 
 - [`docs/collab-lld.md`](docs/collab-lld.md) — live-session low-level design
-- [`docs/plan.md`](docs/plan.md) — feature spec and status
 - [`docs/editor-actions.md`](docs/editor-actions.md) — editor actions and shortcuts
 - [`docs/backup.md`](docs/backup.md) — backup and restore format
 
@@ -188,10 +204,10 @@ public/             icons and manifest
 
 ## Known limits
 
-- Live sessions have no host handover. If the host never comes back, the room waits until the time limit.
+- A guest can take over the host seat after the host is away for 10 seconds. There is no way to hand the seat over on purpose while the host is still here.
 - One host writer per session. A second host tab is refused.
 - A relay fallback is used when a direct connection fails. A TURN server is not set up.
-- The host seat is kept per tab. Closing the tab or quitting the browser loses it.
+- The host seat is kept per tab. Closing the tab or quitting the browser loses it. A guest that took over keeps the seat in that tab until it closes.
 - No account sync between devices yet. Use backup and restore to move scenes.
 
 ## Contributing
@@ -199,7 +215,7 @@ public/             icons and manifest
 Got an idea or found a bug? Open an [issue](https://github.com/Akashdeep-Patra/inkflow/issues) or a pull request.
 
 1. Fork the repo and make a branch.
-2. Run `bun run typecheck`, `bun test` and `bun run build` before you open a pull request.
+2. Run `bun run typecheck`, `bun run test` and `bun run build` before you open a pull request.
 3. Keep the theme tokens and existing UI primitives. Do not add a new color outside `src/client/styles/globals.css`.
 4. Write short sentences in code comments and commit messages. Explain why, not what.
 

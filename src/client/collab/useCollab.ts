@@ -125,6 +125,11 @@ export function useCollab(options: {
     handleRef.current?.setCursor(x, y, tool)
   }, [])
 
+  /** Take the host seat while the host is away. */
+  const takeHost = useCallback(async () => {
+    await handleRef.current?.takeHost()
+  }, [])
+
   const end = useCallback(async () => {
     await handleRef.current?.end()
     handleRef.current = null
@@ -136,5 +141,5 @@ export function useCollab(options: {
 
   useEffect(() => stop, [stop])
 
-  return { ...state, start, notify, setCursor, end, stop }
+  return { ...state, start, notify, setCursor, takeHost, end, stop }
 }
