@@ -73,7 +73,14 @@ export class AgentBridge {
   private readonly allowedDomains: string[];
   private closed = false;
 
-  constructor(options: { path?: string; timeoutMs?: number; allowedHost?: string; allowedDomains?: string[] } = {}) {
+  constructor(
+    options: {
+      path?: string;
+      timeoutMs?: number;
+      allowedHost?: string;
+      allowedDomains?: string[];
+    } = {},
+  ) {
     this.path = options.path ?? DEFAULT_PATH;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.allowedHost = options.allowedHost;
@@ -93,7 +100,11 @@ export class AgentBridge {
     }
 
     const checkHost = !!this.allowedHost || this.allowedDomains.length > 0;
-    if (checkHost && req.headers.host && !isHostHeaderAllowed(req.headers.host, this.allowedDomains, this.allowedHost)) {
+    if (
+      checkHost &&
+      req.headers.host &&
+      !isHostHeaderAllowed(req.headers.host, this.allowedDomains, this.allowedHost)
+    ) {
       rejectUpgrade(socket, 403, "Forbidden host.");
       return true;
     }

@@ -11,6 +11,10 @@ export type HttpServerOptions = {
   allowedHost?: string;
   allowedDomains?: string[];
   allowedOrigins?: string[];
+  /** Extra hostnames that are allowed while a share tunnel is active. */
+  extraAllowedHostnames?: () => string[];
+  /** True when the request Host belongs to the public tunnel. */
+  isTunnelHost?: (host: string | undefined) => boolean;
   token?: string;
   staticDir?: string;
   onHealth?: () => unknown;
@@ -23,10 +27,22 @@ export type HttpServerOptions = {
 export function createHttpServer(options: HttpServerOptions): http.Server {
   const host = options.host ?? "127.0.0.1";
   const server = http.createServer(async (req, res) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Frame-Options", "DENY");
     // Security checks. Loopback bind is required by contract; these checks
     // reject DNS rebinding and unauthenticated access.
     const checkHost = !!options.allowedHost || (options.allowedDomains?.length ?? 0) > 0;
-    if (checkHost && req.headers.host && !isHostHeaderAllowed(req.headers.host, options.allowedDomains ?? [], options.allowedHost)) {
+    if (
+      checkHost &&
+      req.headers.host &&
+      !isHostHeaderAllowed(
+        req.headers.host,
+        options.allowedDomains ?? [],
+        options.allowedHost,
+        options.extraAllowedHostnames?.() ?? [],
+      )
+    ) {
       res.statusCode = 403;
       res.end("Forbidden");
       return;
@@ -59,6 +75,11 @@ export function createHttpServer(options: HttpServerOptions): http.Server {
       return;
     }
     if (url === "/mcp" || url.startsWith("/mcp?")) {
+      if (options.isTunnelHost?.(req.headers.host)) {
+        res.statusCode = 403;
+        res.end("Forbidden");
+        return;
+      }
       if (options.token) {
         const auth = req.headers.authorization;
         if (!auth || !auth.startsWith("Bearer ") || auth.slice(7) !== options.token) {

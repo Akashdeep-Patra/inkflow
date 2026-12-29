@@ -86,11 +86,13 @@ export function isHostHeaderAllowed(
   hostHeader: string | undefined,
   domains: readonly string[],
   exactHost?: string,
+  extraHostnames: readonly string[] = [],
 ): boolean {
   if (!hostHeader) return true;
   if (exactHost && hostHeader.toLowerCase() === exactHost.toLowerCase()) return true;
   const hostname = hostnameFromHost(hostHeader);
   if (!hostname) return false;
+  if (extraHostnames.some((name) => hostnameFromHost(name) === hostname)) return true;
   return isAllowedHostname(hostname, domains);
 }
 

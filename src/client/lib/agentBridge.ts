@@ -112,6 +112,9 @@ function handleMessage(raw: string): void {
 /** Open the loopback bridge once per browser tab and keep it reconnecting. */
 export function connectAgentBridge(): void {
   if (typeof window === 'undefined' || typeof WebSocket === 'undefined') return
+  // Guest link pages never act as an MCP bridge; only the host app tab does.
+  const pathname = window.location.pathname
+  if (pathname.startsWith('/l/') || pathname.startsWith('/s/')) return
   if (opened) return
   opened = true
   const open = () => {

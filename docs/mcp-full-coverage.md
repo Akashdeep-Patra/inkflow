@@ -123,10 +123,17 @@ MCP client (stdio bridge or HTTP)
 `end_presentation`, `set_view`, `set_grid_size`, `set_minimap`, `set_zen`,
 `set_properties_panel`, `set_theme`, `toggle_fullscreen`
 
-### Live collaboration
+### Live collaboration and share tunnels
 
 `start_live_session`, `get_live_session`, `end_live_session`,
-`create_live_invite`, `list_live_invites`, `revoke_live_invite`, `take_host`
+`create_live_invite`, `list_live_invites`, `revoke_live_invite`, `take_host`,
+`get_share_tunnel`, `start_share_tunnel`, `stop_share_tunnel`
+
+`start_live_session` starts the share tunnel when needed and returns
+`shareBaseUrl` and `tunnel`. Guest links from `create_live_invite` and
+`get_live_session` use the tunnel base URL. The tunnel tools work without a
+browser tab and accept `provider`: `auto`, `cloudflared`, `localhostrun`,
+`localtunnel`, `direct`, or `local`.
 
 ## Limits and rules
 
@@ -148,7 +155,7 @@ MCP client (stdio bridge or HTTP)
 
 ## Test plan and results
 
-### Unit tests (Vitest, 24 files, 89 tests)
+### Unit tests (Vitest, 27 files, 106 tests)
 
 - `tests/server/agentBridge.test.ts` — no-browser errors, editor vs latest-tab
   routing, sceneId preference, browser error forwarding, timeout, tab-close

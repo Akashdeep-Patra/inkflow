@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AgentBridge } from "./agentBridge";
+import type { TunnelManager } from "./tunnel";
 import type { CommandDefinition, CommandResult } from "./types";
 
 type Registry = { register: (command: CommandDefinition) => void };
@@ -61,7 +62,7 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
  * MCP tools backed by the browser app. The names match the handlers in
  * src/client/lib/agentBridge.ts and the Editor/AgentHost adapters.
  */
-export function createBrowserCommands(bridge: AgentBridge): CommandDefinition[] {
+export function createBrowserCommands(bridge: AgentBridge, tunnel?: TunnelManager): CommandDefinition[] {
   const command = (
     name: string,
     meta: CommandDefinition["meta"],
@@ -797,11 +798,63 @@ export function createBrowserCommands(bridge: AgentBridge): CommandDefinition[] 
       "editor",
     ),
 
+    command(
+      "get_share_tunnel",
+      {
+        title: "Get share tunnel",
+        description:
+          "Read the local share tunnel state: status, provider, public URL, local URL, and available providers.",
+        readOnly: true,
+        idempotent: true,
+      },
+      z.object({}),
+      () => {
+        if (!tunnel) throw new Error("Share tunnel control is not available in this server.");
+        return ok(tunnel.info());
+      },
+    ),
+    command(
+      "start_share_tunnel",
+      {
+        title: "Start share tunnel",
+        description:
+          "Start the tunnel that serves Inkflow from this machine. provider=auto picks cloudflared, localhost.run, or a LAN URL when available. The tunnel stops on its own when no host browser tab is sharing.",
+      },
+      z.object({
+        provider: z.enum(["auto", "cloudflared", "localtunnel", "direct", "local"]).optional(),
+      }),
+      async (input) => {
+        if (!tunnel) throw new Error("Share tunnel control is not available in this server.");
+        const parsed = parse(
+          z.object({
+            provider: z
+            .enum(["auto", "cloudflared", "localhostrun", "localtunnel", "direct", "local"])
+            .optional(),
+          }),
+          input,
+        );
+        return ok(await tunnel.start(parsed.provider));
+      },
+    ),
+    command(
+      "stop_share_tunnel",
+      {
+        title: "Stop share tunnel",
+        description: "Stop the local share tunnel. Shared links served through it stop working.",
+        destructive: true,
+      },
+      z.object({}),
+      async () => {
+        if (!tunnel) throw new Error("Share tunnel control is not available in this server.");
+        return ok(await tunnel.stop());
+      },
+    ),
     forwardTo(
       "start_live_session",
       {
         title: "Start live session",
-        description: "Start a live collaboration session for the open scene. Returns the session token and guest link.",
+        description:
+          "Start a live collaboration session for the open scene. Starts the share tunnel if needed and returns the session token and tunneled guest link.",
       },
       z.object({
         permission: z.enum(["view", "edit"]).default("edit"),
@@ -813,7 +866,7 @@ export function createBrowserCommands(bridge: AgentBridge): CommandDefinition[] 
       "get_live_session",
       {
         title: "Get live session",
-        description: "Read the live session state: token, link, role, permission, peers, and invites.",
+        description: "Read the live session state: token, tunneled link, role, permission, peers, and invites.",
         readOnly: true,
         idempotent: true,
       },
@@ -853,6 +906,6 @@ export function createBrowserCommands(bridge: AgentBridge): CommandDefinition[] 
   ];
 }
 
-export function registerBrowserCommands(registry: Registry, bridge: AgentBridge): void {
-  for (const command of createBrowserCommands(bridge)) registry.register(command);
+export function registerBrowserCommands(registry: Registry, bridge: AgentBridge, tunnel?: TunnelManager): void {
+  for (const command of createBrowserCommands(bridge, tunnel)) registry.register(command);
 }

@@ -24,6 +24,14 @@ export class SessionManager {
     return session
   }
 
+  /** True while at least one live session has its host browser tab connected. */
+  hasActiveSharingHost(): boolean {
+    for (const session of this.sessions.values()) {
+      if (session.isSharingActive()) return true;
+    }
+    return false;
+  }
+
   /** Route a WebSocket upgrade for /api/sessions/:token/socket. */
   async upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost')

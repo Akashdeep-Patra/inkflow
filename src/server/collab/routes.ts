@@ -3,6 +3,7 @@ import type { SceneContent } from '../../shared/types'
 import { sha256Hex, type CollabSession } from './sessionObject'
 import type { SessionManager } from './sessions'
 import { isOriginAllowed } from '../domains'
+import { originOfRequest, type TunnelInfo, type TunnelManager } from '../tunnel'
 
 /**
  * Public routes for live sessions. They hold no data: every call is a thin
@@ -22,7 +23,11 @@ function sameOrigin(request: Request, domains: string[]): boolean {
   }
 }
 
-export function collabRoutes(sessions: SessionManager, domains: string[] = []) {
+export function collabRoutes(
+  sessions: SessionManager,
+  domains: string[] = [],
+  tunnel?: TunnelManager,
+) {
   const app = new Hono()
 
   const call = (session: CollabSession, path: string, body: unknown) =>
@@ -37,6 +42,8 @@ export function collabRoutes(sessions: SessionManager, domains: string[] = []) {
   app.post('/api/sessions', async (c) => {
     if (!sameOrigin(c.req.raw, domains))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
+    if (tunnel?.isTunnelHost(c.req.header('host')))
+      return c.json({ error: 'Start a live session from the Inkflow tab on this machine.' }, 403)
     const body = (await c.req.json().catch(() => null)) as {
       sceneId?: string
       permission?: 'view' | 'edit'
@@ -48,6 +55,23 @@ export function collabRoutes(sessions: SessionManager, domains: string[] = []) {
       return c.json({ error: 'A scene and a host key are required.' }, 400)
     const text = JSON.stringify(body.content ?? { elements: [], appState: {} })
     if (text.length > MAX_CONTENT) return c.json({ error: 'This scene is too large for a live session.' }, 413)
+    let shareBaseUrl = originOfRequest(c.req.raw)
+    let tunnelInfo: TunnelInfo | null = null
+    if (tunnel) {
+      try {
+        tunnelInfo = await tunnel.ensure(shareBaseUrl)
+        if (tunnelInfo.publicUrl) shareBaseUrl = tunnelInfo.publicUrl
+      } catch (error) {
+        return c.json(
+          {
+            error: error instanceof Error ? error.message : 'Could not start a share tunnel.',
+            code: 'tunnel-unavailable',
+            tunnel: tunnel.info(),
+          },
+          503,
+        )
+      }
+    }
     const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '')
     const id = await sha256Hex(token)
     // Hash the same canonical text the browser sends on the socket, so the
@@ -69,7 +93,7 @@ export function collabRoutes(sessions: SessionManager, domains: string[] = []) {
     })
     const data = (await response.json()) as { session?: unknown; error?: string }
     if (!response.ok) return c.json(data, response.status as 400)
-    return c.json({ token, ...(data as object) }, 201)
+    return c.json({ token, shareBaseUrl, tunnel: tunnelInfo, ...(data as object) }, 201)
   })
 
   app.post('/api/sessions/:token/link-create', async (c) => {

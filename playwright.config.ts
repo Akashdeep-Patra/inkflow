@@ -33,6 +33,7 @@ export default defineConfig({
       INKFLOW_TOKEN: 'e2e-token',
       INKFLOW_NO_DAEMON_CHECK: '1',
       INKFLOW_NO_INSTANCE: '1',
+      INKFLOW_TUNNEL_PROVIDER: 'local',
     },
   },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],

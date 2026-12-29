@@ -107,6 +107,9 @@ test('MCP initialize, tools list, and version tool', async () => {
   expect(names).toContain('align_elements')
   expect(names).toContain('export_scene')
   expect(names).toContain('start_live_session')
+  expect(names).toContain('get_share_tunnel')
+  expect(names).toContain('start_share_tunnel')
+  expect(names).toContain('stop_share_tunnel')
   expect(names).not.toContain('create_node')
 
   const version = await callOk('version')
@@ -448,6 +451,8 @@ test('MCP controls live sessions, invites, and guest access', async ({ page, con
   const started = await callOk('start_live_session', { permission: 'edit', ttlMinutes: 30 })
   expect(started.token).toBeTruthy()
   expect(started.url).toBe(`${BASE}/s/${started.token}`)
+  expect(started.shareBaseUrl).toBe(BASE)
+  expect(started.tunnel).toMatchObject({ status: 'running', provider: 'local', publicUrl: BASE })
   expect(started.permission).toBe('edit')
   expect(typeof started.expiresAt).toBe('number')
   await expect
@@ -468,9 +473,9 @@ test('MCP controls live sessions, invites, and guest access', async ({ page, con
   const guest = await context.newPage()
   await guest.goto(invite.url)
   await expect(guest.getByRole('button', { name: 'Selection', exact: true })).toBeVisible({ timeout: 15_000 })
-  await expect
-    .poll(async () => (await callOk('app_status')).clientCount, { timeout: 15_000 })
-    .toBeGreaterThanOrEqual(2)
+  // Guest pages never connect to the local MCP browser bridge.
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  expect((await callOk('app_status')).clientCount).toBe(1)
   await expect
     .poll(async () => {
       const result = await mcpRaw('get_live_session')
@@ -479,13 +484,21 @@ test('MCP controls live sessions, invites, and guest access', async ({ page, con
     }, { timeout: 15_000 })
     .toBe(true)
   await guest.close()
-  await expect
-    .poll(async () => (await callOk('app_status')).clientCount, { timeout: 15_000 })
-    .toBe(1)
+  expect((await callOk('app_status')).clientCount).toBe(1)
 
   await callOk('revoke_live_invite', { seat: invite.seat })
   expect((await callOk('list_live_invites')).invites.some((row: { seat: string }) => row.seat === invite.seat)).toBe(false)
   expect(await callErr('revoke_live_invite', { seat: invite.seat })).toMatch(/Invite not found/)
+  const tunnel = await callOk('get_share_tunnel')
+  expect(tunnel.status).toBe('running')
+  expect(tunnel.provider).toBe('local')
+  expect(tunnel.publicUrl).toBe(BASE)
+  const stoppedTunnel = await callOk('stop_share_tunnel')
+  expect(stoppedTunnel.status).toBe('stopped')
+  const restartedTunnel = await callOk('start_share_tunnel', { provider: 'local' })
+  expect(restartedTunnel).toMatchObject({ status: 'running', provider: 'local', publicUrl: BASE })
+  await callOk('stop_share_tunnel')
+
   await callOk('end_live_session')
   expect((await callOk('get_live_session')).live).toBeNull()
   expect(await callErr('end_live_session', {})).toMatch(/No live session/)

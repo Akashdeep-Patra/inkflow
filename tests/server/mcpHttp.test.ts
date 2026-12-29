@@ -85,6 +85,9 @@ describe('MCP HTTP endpoint', () => {
     expect(toolNames).toContain('get_editor_state')
     expect(toolNames).toContain('align_elements')
     expect(toolNames).toContain('start_live_session')
+    expect(toolNames).toContain('get_share_tunnel')
+    expect(toolNames).toContain('start_share_tunnel')
+    expect(toolNames).toContain('stop_share_tunnel')
     expect(toolNames).toContain('export_scene')
     expect(toolNames).not.toContain('create_node')
 

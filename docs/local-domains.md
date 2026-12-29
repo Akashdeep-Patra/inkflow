@@ -48,8 +48,8 @@ domains get HTTP 404 and disallowed origins get HTTP 403.
 ## Run the gateway
 
 Start the server with a domain port. Port 80 needs admin rights on macOS and
-Linux. With a user launchd service, use the system `pf` redirect described
-below or run the gateway with the needed privileges.
+Linux. Run the gateway with the needed privileges, or use a port above 1024
+and put your own reverse proxy in front of it.
 
 ```sh
 inkflow --domain-port 80
@@ -72,24 +72,34 @@ server child idles down. The first request wakes the app as usual.
 
 ### Hosts file
 
-Add the domains you use to `/etc/hosts`:
+`bun run install:daemon` adds the domains to the system hosts file for you:
+`/etc/hosts` on macOS and Linux, and
+`%SystemRoot%\System32\drivers\etc\hosts` on Windows. Use `--no-hosts` to skip
+this step or `--domains` to pick other domains. `bun run uninstall` removes the
+same marked block on all three systems.
+
+The block looks like this:
 
 ```
-127.0.0.1 inkflow.com www.inkflow.com app.inkflow.com
-127.0.0.1 inkflow.app www.inkflow.app app.inkflow.app
-127.0.0.1 inflow.com www.inflow.com
-127.0.0.1 inflow.app www.inflow.app
+# inkflow-routing-start
+127.0.0.1 inkflow.com www.inkflow.com app.inkflow.com # inkflow
+127.0.0.1 inkflow.app www.inkflow.app app.inkflow.app # inkflow
+127.0.0.1 inflow.com www.inflow.com app.inflow.com # inkflow
+127.0.0.1 inflow.app www.inflow.app app.inflow.app # inkflow
+# inkflow-routing-end
 ```
 
-A hosts file does not support wildcards. For every subdomain, use a local DNS
-resolver or add each name.
+You can also add lines by hand. A hosts file does not support wildcards. For
+every subdomain, use a local DNS resolver or add each name.
 
-### macOS resolver (wildcard)
+### Wildcard subdomains
 
-macOS can send a whole domain to a local DNS server with a file in
-`/etc/resolver`. Point your resolver at a small DNS responder that answers
-`127.0.0.1` for the configured domain, or use a public wildcard DNS name that
-already answers loopback. Do not ship a private key for a public domain.
+A hosts file cannot route every subdomain. On macOS you can send a whole domain
+to a local DNS server with a file in `/etc/resolver`. Point your resolver at a
+small DNS responder that answers `127.0.0.1` for the configured domain. On
+Windows you can use the router or a local DNS server for the network. On any
+system you can use a public wildcard DNS name that already answers loopback.
+Do not ship a private key for a public domain.
 
 ## HTTPS
 

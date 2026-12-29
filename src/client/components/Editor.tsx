@@ -106,6 +106,7 @@ import {
   rememberHostSession,
   revokeInvite,
   sessionInfo,
+  shareBaseFor,
   startLiveSession,
   type LiveInvite,
 } from '../collab/session'
@@ -753,6 +754,8 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
       return {
         token: session.token,
         url: session.url,
+        shareBaseUrl: session.shareBaseUrl,
+        tunnel: session.tunnel,
         permission: session.permission,
         expiresAt: session.expiresAt,
       }
@@ -2270,7 +2273,8 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
     const tokenNow = collab.token
     return {
       token: tokenNow,
-      url: tokenNow && typeof location !== 'undefined' ? `${location.origin}/s/${tokenNow}` : null,
+      url: tokenNow ? `${shareBaseFor(tokenNow)}/s/${tokenNow}` : null,
+      shareBaseUrl: tokenNow ? shareBaseFor(tokenNow) : null,
       status: collab.status,
       note: collab.note,
       role: collab.session?.role ?? null,
@@ -4100,6 +4104,7 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
                   expiresAt: collab.session?.expiresAt ?? 0,
                   status: collab.status,
                   hostAway: collab.hostAway,
+                  shareBaseUrl: collab.token ? shareBaseFor(collab.token) : null,
                 }
               : null
           }

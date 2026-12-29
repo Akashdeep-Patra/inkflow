@@ -17,6 +17,8 @@ export type LiveSession = {
   expiresAt: number
   keyPair: KeyPairJwk
   url: string
+  shareBaseUrl: string
+  tunnel: { status: string; provider: string | null; publicUrl: string | null } | null
 }
 
 export type LiveInvite = {
@@ -79,13 +81,19 @@ export async function startLiveSession(input: {
   const data = (await response.json()) as {
     token: string
     session: { permission: 'view' | 'edit'; expiresAt: number }
+    shareBaseUrl?: string
+    tunnel?: { status: string; provider: string | null; publicUrl: string | null } | null
   }
+  const shareBaseUrl = (data.shareBaseUrl || location.origin).replace(/\/+$/, '')
+  rememberShareBase(data.token, shareBaseUrl)
   return {
     token: data.token,
     permission: data.session.permission,
     expiresAt: data.session.expiresAt,
     keyPair,
-    url: `${location.origin}/s/${data.token}`,
+    url: `${shareBaseUrl}/s/${data.token}`,
+    shareBaseUrl,
+    tunnel: data.tunnel ?? null,
   }
 }
 
@@ -119,7 +127,30 @@ export async function joinLiveSession(
 
 /** The link a named guest opens. The seat token is the invite. */
 export function inviteUrl(token: string, seat: string): string {
-  return `${location.origin}/l/${token}?k=${encodeURIComponent(seat)}`
+  return `${shareBaseFor(token)}/l/${token}?k=${encodeURIComponent(seat)}`
+}
+
+// The share base is the tunnel URL when the host machine is the server.
+function shareBaseKey(token: string): string {
+  return `inkflow.collab.base.${token}`
+}
+
+export function rememberShareBase(token: string, baseUrl: string): void {
+  try {
+    sessionStorage.setItem(shareBaseKey(token), baseUrl.replace(/\/+$/, ''))
+  } catch {
+    /* storage can be off */
+  }
+}
+
+export function shareBaseFor(token: string): string {
+  try {
+    const saved = sessionStorage.getItem(shareBaseKey(token))
+    if (saved) return saved.replace(/\/+$/, '')
+  } catch {
+    /* storage can be off */
+  }
+  return typeof location !== 'undefined' ? location.origin : ''
 }
 
 /**
