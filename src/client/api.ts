@@ -20,6 +20,7 @@ import type { IndexData } from './storage/types'
 import { readStorageBackup, type BackupPayload } from './lib/backup'
 import { normalizeIndex } from './storage/normalize'
 import { getPreferences, setPreferences, replacePreferences, parseStoredPrefs, legacyToPreferences, PREFS_KEY } from './lib/preferences'
+import { randomUuid } from './lib/ids'
 
 let storagePromise: Promise<StorageProvider> | null = null
 function storage(): Promise<StorageProvider> {
@@ -76,8 +77,7 @@ type CommentPatch = { resolved?: boolean; body?: string }
 type LibraryInput = { name: string; elements: LibraryItem['elements'] }
 
 function newId() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
-  return `id-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  return randomUuid()
 }
 
 export const api = {

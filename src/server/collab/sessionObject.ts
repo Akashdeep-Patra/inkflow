@@ -339,6 +339,14 @@ export class CollabSession {
     })
   }
 
+  /** True only while the session is live and the host browser tab is connected. */
+  isSharingActive(): boolean {
+    const session = this.session
+    if (!session || session.endedAt || Date.now() > session.expiresAt) return false
+    const host = this.host()
+    return Boolean(host && host.socket.readyState === 1)
+  }
+
   private info(): Response {
     const session = this.session
     if (!session) return json({ error: 'No such session.' }, 404)

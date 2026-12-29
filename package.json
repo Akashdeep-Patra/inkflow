@@ -1,6 +1,6 @@
 {
   "name": "inkflow",
-  "version": "1.2.1",
+  "version": "1.5.0",
   "private": true,
   "bin": {
     "inkflow": "src/server/cli.ts"
@@ -17,6 +17,7 @@
     "test:unit": "vitest run",
     "start": "bun src/server/cli.ts",
     "install:daemon": "bun scripts/install-daemon.mjs",
+    "uninstall": "bun scripts/uninstall.mjs",
     "test:load": "vitest run tests/load",
     "dev:mcp-stdio": "tsx src/server/mcpStdio.ts",
     "test:all": "vitest run && playwright test",

@@ -5,6 +5,7 @@ import { kindForMessage, useSnackbarStore } from './snackbar'
 import { download, sceneThumbnail } from '../lib/render'
 import { backupFileName, backupToZip, parseBackupFromFolder, parseBackupZip, type BackupPayload } from '../lib/backup'
 import { canvasBackground, type Theme } from '../lib/theme'
+import { randomUuid } from '../lib/ids'
 
 export type DashboardStatus = 'idle' | 'loading' | 'ready' | 'timeout' | 'error'
 
@@ -250,7 +251,7 @@ export const useDashboardStore = create<DashboardStore>()((set, get) => ({
   async addPack(item) {
     let id: string | null = null
     await get().run(async () => {
-      const elements = item.elements.map((el) => ({ ...el, id: crypto.randomUUID() }))
+      const elements = item.elements.map((el) => ({ ...el, id: randomUuid() }))
       // Give the new card a picture right away, so it never opens as a blank card.
       const thumbnail = await sceneThumbnail(elements, canvasBackground())
       const result = await api.createScene({ title: item.name, thumbnail, content: { elements, appState: {} } })

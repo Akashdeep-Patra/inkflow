@@ -6,12 +6,10 @@ import http from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { bootstrapServer } from "./index";
-import { CommandRegistry } from "./commandRegistry";
-import { FileSceneStore } from "./fileSceneStore";
-import { registerSceneCommands } from "./sceneCommands";
-import { registerExtendedCommands } from "./extendedCommands";
-import { z } from "zod";
 import { getVersion } from "./version";
+import { parseDomains } from "./domains";
+import { createDomainGateway, type DomainGatewayServer } from "./domainGateway";
+import { uninstallInkflow } from "./uninstall";
 
 function argValue(name: string): string | undefined {
   const index = process.argv.indexOf(name);
@@ -24,6 +22,15 @@ if (process.argv.includes("--version") || process.argv.includes("-v")) {
   process.exit(0);
 }
 
+if (process.argv.includes("--uninstall")) {
+  const result = await uninstallInkflow();
+  for (const item of result.removed) console.log(`Removed ${item}`);
+  for (const warning of result.warnings) console.error(warning);
+  console.log("Inkflow daemon, routing entries and runtime state are removed.");
+  console.log("Browser scenes are not touched. Remove the binary with your package manager.");
+  process.exit(0);
+}
+
 const daemonMode = process.argv.includes("--daemon");
 const portArg = argValue("--port");
 const port = Number(portArg ?? process.env.INKFLOW_PORT ?? 47821);
@@ -31,7 +38,13 @@ const hostArg = argValue("--host");
 const host = hostArg ?? process.env.INKFLOW_HOST ?? "127.0.0.1";
 const idleArg = argValue("--idle");
 const idleTimeout = Number(idleArg ?? process.env.INKFLOW_IDLE_TIMEOUT ?? 0) || undefined;
-const dataRoot = process.env.INKFLOW_DATA_DIR ?? path.join(os.tmpdir(), "inkflow");
+const domains = parseDomains(argValue("--domains") ?? process.env.INKFLOW_DOMAINS);
+const domainPortArg = argValue("--domain-port") ?? process.env.INKFLOW_DOMAIN_PORT;
+const domainPort = domainPortArg ? Number(domainPortArg) : undefined;
+const domainHost = argValue("--domain-host") ?? process.env.INKFLOW_DOMAIN_HOST ?? "127.0.0.1";
+const domainCert = argValue("--domain-cert") ?? process.env.INKFLOW_DOMAIN_CERT;
+const domainKey = argValue("--domain-key") ?? process.env.INKFLOW_DOMAIN_KEY;
+const tunnelProvider = argValue("--tunnel-provider") ?? process.env.INKFLOW_TUNNEL_PROVIDER ?? "auto";
 const packageRoot = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const appDir = process.env.INKFLOW_APP_DIR ?? path.join(packageRoot, "dist");
 const staticDir = process.env.INKFLOW_STATIC_DIR ?? path.join(appDir, "client");
@@ -85,7 +98,16 @@ function isScriptMode(): boolean {
 }
 
 function spawnServerChild() {
-  const args = ["--port", String(port), "--host", host];
+  const args = [
+    "--port",
+    String(port),
+    "--host",
+    host,
+    "--domains",
+    domains.join(","),
+    "--tunnel-provider",
+    tunnelProvider,
+  ];
   if (idleTimeout) args.push("--idle", String(idleTimeout));
   const env = { ...process.env, INKFLOW_NO_DAEMON_CHECK: "1" };
   if (isScriptMode()) {
@@ -100,6 +122,23 @@ if (daemonMode) {
   let starting = false;
   let idleListener: http.Server | null = null;
   let crashTimer: ReturnType<typeof setTimeout> | null = null;
+  let domainGateway: DomainGatewayServer | null = null;
+  if (domainPort) {
+    const targetHost = !host || host === "0.0.0.0" || host === "::" || host === "[::]" ? "127.0.0.1" : host;
+    domainGateway = createDomainGateway({
+      host: domainHost,
+      port: domainPort,
+      targetHost,
+      targetPort: port,
+      domains,
+      cert: domainCert,
+      key: domainKey,
+    });
+    domainGateway.on("error", (error: Error) => {
+      console.error(`Inkflow domain gateway error: ${error.message}`);
+    });
+    domainGateway.listen(domainPort, domainHost);
+  }
 
   const startChild = () => {
     if (child || starting) return;
@@ -161,6 +200,7 @@ if (daemonMode) {
   const shutdown = () => {
     if (crashTimer) clearTimeout(crashTimer);
     removeDaemonInfo();
+    if (domainGateway) domainGateway.close();
     if (idleListener) {
       try { (idleListener as any).closeAllConnections?.(); } catch {}
       idleListener.close();
@@ -178,31 +218,26 @@ if (daemonMode) {
   const heartbeat = setInterval(() => {}, 60_000);
   void heartbeat;
 } else {
-  const store = new FileSceneStore({ root: dataRoot });
-  const registry = new CommandRegistry();
-  const ctx = { now: () => Date.now(), emit: () => {} };
-  registerSceneCommands(registry, store);
-  registerExtendedCommands(registry, store, ctx);
-  registry.register({
-    name: "version",
-    meta: { title: "Version", description: "Get the inkflow version." },
-    inputSchema: z.object({}),
-    handler: async () => ({ ok: true, data: { version: getVersion() } }),
-  });
-
   const handle = bootstrapServer({
     port,
     host,
-    store,
-    registry,
     staticDir,
     appDir,
     token: process.env.INKFLOW_TOKEN,
     idleTimeout,
+    domains,
+    domainPort,
+    domainHost,
+    domainCert,
+    domainKey,
+    tunnelProvider,
   });
 
   async function shutdown() {
+    await handle.tunnel.stop();
+    handle.bridge.close();
     handle.sessions.dispose();
+    if (handle.gateway) handle.gateway.close();
     handle.httpServer.close();
     process.exit(0);
   }

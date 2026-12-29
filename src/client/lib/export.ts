@@ -1,4 +1,5 @@
 import type { SceneElement } from '../../shared/types'
+import { canvasBackground } from './theme'
 import { boundsOf, elementBounds } from './geometry'
 import { download, sceneToPngBlob, renderSceneSvg, renderSceneToCanvas } from './render'
 
@@ -31,8 +32,8 @@ export function slideGroups(elements: SceneElement[]): SceneElement[][] {
   return rest.length ? [...groups, rest] : groups
 }
 
-export function exportJson(elements: SceneElement[], appState: Record<string, unknown>) {
-  const payload = {
+function jsonPayload(elements: SceneElement[], appState: Record<string, unknown>) {
+  return {
     type: 'inkflow',
     app: 'Inkflow',
     format: 1,
@@ -43,6 +44,10 @@ export function exportJson(elements: SceneElement[], appState: Record<string, un
     appState: { ...appState, gridSize: null },
     files: {},
   }
+}
+
+export function exportJson(elements: SceneElement[], appState: Record<string, unknown>) {
+  const payload = jsonPayload(elements, appState)
   download(`inkflow-scene-${new Date().toISOString().slice(0, 10)}.inkflow`, JSON.stringify(payload, null, 2), 'application/json')
 }
 
@@ -56,20 +61,43 @@ export async function exportPng(
   download('scene.png', blob)
 }
 
-export async function exportJpeg(
+export async function sceneToJpegBlob(
   elements: SceneElement[],
   background: string,
   scale = 2,
-) {
-  if (!elements.length) return
+): Promise<Blob> {
   const canvas = await renderSceneToCanvas(elements, background, scale)
-  const blob = await new Promise<Blob>((resolve, reject) =>
+  return new Promise<Blob>((resolve, reject) =>
     canvas.toBlob(
       (value) => (value ? resolve(value) : reject(new Error('Could not export JPEG.'))),
       'image/jpeg',
       0.92,
     ),
   )
+}
+
+export async function sceneToWebpBlob(
+  elements: SceneElement[],
+  background: string,
+  scale = 2,
+): Promise<Blob> {
+  const canvas = await renderSceneToCanvas(elements, background, scale)
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob(
+      (value) => (value ? resolve(value) : reject(new Error('Could not export WebP.'))),
+      'image/webp',
+      0.92,
+    ),
+  )
+}
+
+export async function exportJpeg(
+  elements: SceneElement[],
+  background: string,
+  scale = 2,
+) {
+  if (!elements.length) return
+  const blob = await sceneToJpegBlob(elements, background, scale)
   download('scene.jpg', blob)
 }
 
@@ -79,14 +107,7 @@ export async function exportWebp(
   scale = 2,
 ) {
   if (!elements.length) return
-  const canvas = await renderSceneToCanvas(elements, background, scale)
-  const blob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob(
-      (value) => (value ? resolve(value) : reject(new Error('Could not export WebP.'))),
-      'image/webp',
-      0.92,
-    ),
-  )
+  const blob = await sceneToWebpBlob(elements, background, scale)
   download('scene.webp', blob)
 }
 
@@ -199,9 +220,106 @@ export function buildPdf(images: SlideImage[]): Blob {
   return new Blob(chunks as BlobPart[], { type: 'application/pdf' })
 }
 
-export async function exportPdf(slides: SceneElement[][], background: string) {
+export async function buildPdfBlob(slides: SceneElement[][], background: string): Promise<Blob> {
   if (!slides.length) throw new Error('There is nothing to export.')
   const images: SlideImage[] = []
   for (const slide of slides) images.push(await elementsToJpeg(slide, background))
-  download('presentation.pdf', buildPdf(images))
+  return buildPdf(images)
+}
+
+export async function exportPdf(slides: SceneElement[][], background: string) {
+  download('presentation.pdf', await buildPdfBlob(slides, background))
+}
+
+export async function blobToBase64(blob: Blob): Promise<string> {
+  if (typeof FileReader !== 'undefined') {
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => {
+        const result = typeof reader.result === 'string' ? reader.result : ''
+        const comma = result.indexOf(',')
+        resolve(comma >= 0 ? result.slice(comma + 1) : result)
+      }
+      reader.onerror = () => reject(new Error('Could not read export bytes.'))
+      reader.readAsDataURL(blob)
+    })
+  }
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary)
+}
+
+export type SceneExportFormat = 'json' | 'inkflow' | 'png' | 'jpeg' | 'webp' | 'svg' | 'pdf'
+
+export type SceneExportResult = {
+  format: SceneExportFormat
+  mimeType: string
+  filename: string
+  encoding: 'utf8' | 'base64'
+  content: string
+  bytes?: number
+}
+
+/** Build export bytes without downloading, so an MCP tool can return them. */
+export async function buildSceneExport(input: {
+  elements: SceneElement[]
+  appState: Record<string, unknown>
+  background?: string
+  format: SceneExportFormat
+  scale?: number
+}): Promise<SceneExportResult> {
+  const background = input.background || canvasBackground() || '#ffffff'
+  const scale = input.scale ?? 2
+  const format = input.format
+  if (format === 'json' || format === 'inkflow') {
+    const content = JSON.stringify(jsonPayload(input.elements, input.appState), null, 2)
+    return {
+      format,
+      mimeType: 'application/json',
+      filename: format === 'json' ? 'scene.json' : `inkflow-scene-${new Date().toISOString().slice(0, 10)}.inkflow`,
+      encoding: 'utf8',
+      content,
+      bytes: new Blob([content]).size,
+    }
+  }
+  if (!input.elements.length) throw new Error('There is nothing to export.')
+  if (format === 'svg') {
+    const { svg } = renderSceneSvg(input.elements, { background })
+    return {
+      format,
+      mimeType: 'image/svg+xml',
+      filename: 'scene.svg',
+      encoding: 'utf8',
+      content: svg,
+      bytes: new Blob([svg]).size,
+    }
+  }
+  if (format === 'pdf') {
+    const blob = await buildPdfBlob(slideGroups(input.elements), background)
+    return {
+      format,
+      mimeType: 'application/pdf',
+      filename: 'presentation.pdf',
+      encoding: 'base64',
+      content: await blobToBase64(blob),
+      bytes: blob.size,
+    }
+  }
+  const blob =
+    format === 'png'
+      ? await sceneToPngBlob(input.elements, background, scale)
+      : format === 'jpeg'
+        ? await sceneToJpegBlob(input.elements, background, scale)
+        : await sceneToWebpBlob(input.elements, background, scale)
+  const mimeType = format === 'png' ? 'image/png' : format === 'jpeg' ? 'image/jpeg' : 'image/webp'
+  const filename = format === 'png' ? 'scene.png' : format === 'jpeg' ? 'scene.jpg' : 'scene.webp'
+  return {
+    format,
+    mimeType,
+    filename,
+    encoding: 'base64',
+    content: await blobToBase64(blob),
+    bytes: blob.size,
+  }
 }

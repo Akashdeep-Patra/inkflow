@@ -23,6 +23,8 @@ export type LiveView = {
   expiresAt: number
   status: LiveStatus
   hostAway: boolean
+  /** The tunnel or local base URL that guest links point to. */
+  shareBaseUrl?: string | null
 }
 
 /**
@@ -43,9 +45,9 @@ export function ShareDialog({
   sceneId: string
   sceneTitle: string
   live: LiveView | null
-  onStart: (permission: 'view' | 'edit') => Promise<void>
+  onStart: (permission: 'view' | 'edit') => Promise<unknown>
   onEnd: () => Promise<void>
-  onInvite: (name: string) => Promise<void>
+  onInvite: (name: string) => Promise<unknown>
   onRevoke: (seat: string) => Promise<void>
   onTakeOver: () => Promise<void>
   onClose: () => void
@@ -73,7 +75,7 @@ export function ShareDialog({
   const joinedNames = new Set(live?.peers.filter((peer) => peer.peerId !== live.selfId).map((peer) => peer.name))
   const byPeer = new Map((live?.cursors ?? []).map((cursor) => [cursor.peerId, cursor]))
 
-  async function run(task: () => Promise<void>) {
+  async function run(task: () => Promise<unknown>) {
     setBusy(true)
     setError('')
     try {
@@ -101,8 +103,8 @@ export function ShareDialog({
           <DialogTitle className="max-w-[calc(100%-2.5rem)] truncate">Share “{sceneTitle}”</DialogTitle>
         </DialogHeader>
         <DialogDescription id="share-desc" className="text-muted text-xs">
-          A live session lets other people open this scene while it runs. Guests keep nothing after the
-          session ends.
+          A live session shares this scene from this machine through a local tunnel. Guests open the
+          link while it runs and keep nothing after the session ends.
         </DialogDescription>
 
         {live && live.status !== 'ended' ? (
@@ -122,6 +124,11 @@ export function ShareDialog({
               </span>
               {live.hostAway && <span className="text-muted text-xs">Host reconnecting…</span>}
             </div>
+            {live.role === 'host' && live.shareBaseUrl && (
+              <p className="m-0 text-muted text-[11px]">
+                Guest links point to this machine: <span className="font-mono">{live.shareBaseUrl}</span>
+              </p>
+            )}
 
             {live.role === 'host' ? (
               <div className="flex flex-col gap-1.5">

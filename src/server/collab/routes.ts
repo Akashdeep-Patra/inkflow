@@ -2,6 +2,8 @@ import { Hono } from 'hono'
 import type { SceneContent } from '../../shared/types'
 import { sha256Hex, type CollabSession } from './sessionObject'
 import type { SessionManager } from './sessions'
+import { isOriginAllowed } from '../domains'
+import { originOfRequest, type TunnelInfo, type TunnelManager } from '../tunnel'
 
 /**
  * Public routes for live sessions. They hold no data: every call is a thin
@@ -11,17 +13,21 @@ import type { SessionManager } from './sessions'
 
 const MAX_CONTENT = 4 * 1024 * 1024
 
-function sameOrigin(request: Request): boolean {
+function sameOrigin(request: Request, domains: string[]): boolean {
   const origin = request.headers.get('Origin')
   if (!origin) return true // a same-origin GET or a non-browser client
   try {
-    return new URL(origin).host === new URL(request.url).host
+    return isOriginAllowed(origin, new URL(request.url).host, domains)
   } catch {
     return false
   }
 }
 
-export function collabRoutes(sessions: SessionManager) {
+export function collabRoutes(
+  sessions: SessionManager,
+  domains: string[] = [],
+  tunnel?: TunnelManager,
+) {
   const app = new Hono()
 
   const call = (session: CollabSession, path: string, body: unknown) =>
@@ -34,8 +40,10 @@ export function collabRoutes(sessions: SessionManager) {
     )
 
   app.post('/api/sessions', async (c) => {
-    if (!sameOrigin(c.req.raw))
+    if (!sameOrigin(c.req.raw, domains))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
+    if (tunnel?.isTunnelHost(c.req.header('host')))
+      return c.json({ error: 'Start a live session from the Inkflow tab on this machine.' }, 403)
     const body = (await c.req.json().catch(() => null)) as {
       sceneId?: string
       permission?: 'view' | 'edit'
@@ -47,6 +55,23 @@ export function collabRoutes(sessions: SessionManager) {
       return c.json({ error: 'A scene and a host key are required.' }, 400)
     const text = JSON.stringify(body.content ?? { elements: [], appState: {} })
     if (text.length > MAX_CONTENT) return c.json({ error: 'This scene is too large for a live session.' }, 413)
+    let shareBaseUrl = originOfRequest(c.req.raw)
+    let tunnelInfo: TunnelInfo | null = null
+    if (tunnel) {
+      try {
+        tunnelInfo = await tunnel.ensure(shareBaseUrl)
+        if (tunnelInfo.publicUrl) shareBaseUrl = tunnelInfo.publicUrl
+      } catch (error) {
+        return c.json(
+          {
+            error: error instanceof Error ? error.message : 'Could not start a share tunnel.',
+            code: 'tunnel-unavailable',
+            tunnel: tunnel.info(),
+          },
+          503,
+        )
+      }
+    }
     const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '')
     const id = await sha256Hex(token)
     // Hash the same canonical text the browser sends on the socket, so the
@@ -68,11 +93,11 @@ export function collabRoutes(sessions: SessionManager) {
     })
     const data = (await response.json()) as { session?: unknown; error?: string }
     if (!response.ok) return c.json(data, response.status as 400)
-    return c.json({ token, ...(data as object) }, 201)
+    return c.json({ token, shareBaseUrl, tunnel: tunnelInfo, ...(data as object) }, 201)
   })
 
   app.post('/api/sessions/:token/link-create', async (c) => {
-    if (!sameOrigin(c.req.raw))
+    if (!sameOrigin(c.req.raw, domains))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as { data?: string; sig?: string } | null
     if (!body?.data || !body.sig) return c.json({ error: 'A signed invite is required.' }, 400)
@@ -82,7 +107,7 @@ export function collabRoutes(sessions: SessionManager) {
   })
 
   app.post('/api/sessions/:token/link-revoke', async (c) => {
-    if (!sameOrigin(c.req.raw))
+    if (!sameOrigin(c.req.raw, domains))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as { data?: string; sig?: string } | null
     if (!body?.data || !body.sig) return c.json({ error: 'A signed invite is required.' }, 400)
@@ -98,7 +123,7 @@ export function collabRoutes(sessions: SessionManager) {
   })
 
   app.post('/api/sessions/:token/join', async (c) => {
-    if (!sameOrigin(c.req.raw))
+    if (!sameOrigin(c.req.raw, domains))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as {
       pubkey?: string
@@ -122,7 +147,7 @@ export function collabRoutes(sessions: SessionManager) {
   })
 
   app.post('/api/sessions/:token/snapshot', async (c) => {
-    if (!sameOrigin(c.req.raw))
+    if (!sameOrigin(c.req.raw, domains))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as { data?: string; sig?: string } | null
     if (!body?.data) return c.json({ error: 'A snapshot is required.' }, 400)
@@ -132,7 +157,7 @@ export function collabRoutes(sessions: SessionManager) {
   })
 
   app.post('/api/sessions/:token/end', async (c) => {
-    if (!sameOrigin(c.req.raw))
+    if (!sameOrigin(c.req.raw, domains))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as { nonce?: string; sig?: string } | null
     const endSession = sessions.get(await sha256Hex(c.req.param('token')))
@@ -141,7 +166,7 @@ export function collabRoutes(sessions: SessionManager) {
   })
 
   app.post('/api/sessions/:token/handover', async (c) => {
-    if (!sameOrigin(c.req.raw))
+    if (!sameOrigin(c.req.raw, domains))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as {
       peerId?: string

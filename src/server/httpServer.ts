@@ -3,12 +3,18 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { embeddedAsset } from "./embedded";
+import { isHostHeaderAllowed, isOriginAllowed } from "./domains";
 
 export type HttpServerOptions = {
   port: number;
   host?: string;
   allowedHost?: string;
+  allowedDomains?: string[];
   allowedOrigins?: string[];
+  /** Extra hostnames that are allowed while a share tunnel is active. */
+  extraAllowedHostnames?: () => string[];
+  /** True when the request Host belongs to the public tunnel. */
+  isTunnelHost?: (host: string | undefined) => boolean;
   token?: string;
   staticDir?: string;
   onHealth?: () => unknown;
@@ -21,18 +27,35 @@ export type HttpServerOptions = {
 export function createHttpServer(options: HttpServerOptions): http.Server {
   const host = options.host ?? "127.0.0.1";
   const server = http.createServer(async (req, res) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Frame-Options", "DENY");
     // Security checks. Loopback bind is required by contract; these checks
     // reject DNS rebinding and unauthenticated access.
-    if (options.allowedHost && req.headers.host && !isHostAllowed(req.headers.host, options.allowedHost)) {
+    const checkHost = !!options.allowedHost || (options.allowedDomains?.length ?? 0) > 0;
+    if (
+      checkHost &&
+      req.headers.host &&
+      !isHostHeaderAllowed(
+        req.headers.host,
+        options.allowedDomains ?? [],
+        options.allowedHost,
+        options.extraAllowedHostnames?.() ?? [],
+      )
+    ) {
       res.statusCode = 403;
       res.end("Forbidden");
       return;
     }
     const origin = req.headers.origin;
-    if (origin && options.allowedOrigins && !options.allowedOrigins.includes(origin)) {
-      res.statusCode = 403;
-      res.end("Forbidden");
-      return;
+    if (origin) {
+      const exactAllowed = options.allowedOrigins?.includes(origin) ?? false;
+      const domainsAllowed = (options.allowedDomains?.length ?? 0) > 0 && isOriginAllowed(origin, req.headers.host, options.allowedDomains ?? []);
+      if ((options.allowedOrigins || (options.allowedDomains?.length ?? 0) > 0) && !exactAllowed && !domainsAllowed) {
+        res.statusCode = 403;
+        res.end("Forbidden");
+        return;
+      }
     }
     const url = req.url ?? "/";
     if (url === "/health" || url.startsWith("/health?")) {
@@ -52,6 +75,11 @@ export function createHttpServer(options: HttpServerOptions): http.Server {
       return;
     }
     if (url === "/mcp" || url.startsWith("/mcp?")) {
+      if (options.isTunnelHost?.(req.headers.host)) {
+        res.statusCode = 403;
+        res.end("Forbidden");
+        return;
+      }
       if (options.token) {
         const auth = req.headers.authorization;
         if (!auth || !auth.startsWith("Bearer ") || auth.slice(7) !== options.token) {
@@ -98,11 +126,6 @@ export function createHttpServer(options: HttpServerOptions): http.Server {
   }
   server.listen(options.port, host);
   return server;
-}
-
-function isHostAllowed(host: string, allowed: string): boolean {
-  if (!allowed) return true;
-  return host === allowed;
 }
 
 async function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, root: string): Promise<boolean> {

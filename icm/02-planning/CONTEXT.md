@@ -31,9 +31,9 @@ Phase 4 - MCP bridge and auth.
 - Add Origin validation and token checks.
 
 Phase 5 - Security and branded domain.
-- Done for the scaffold: loopback bind, `Origin` rejection when an Origin is present and not allowed, and optional bearer token.
+- Done: loopback bind, `Origin` rejection when an Origin is present and not allowed, and optional bearer token.
 - Keep the fixed port as default.
-- Not done: the branded domain is opt-in and not implemented.
+- Done: opt-in branded local domains (`inkflow.com`, `inkflow.app`, `inflow.com`, `inflow.app` and subdomains) with a reverse-proxy gateway on `--domain-port`, Host/Origin checks, HTTP and WebSocket forwarding, tests, and docs.
 
 Phase 6 - Tests.
 - Unit tests for every command and store method.
