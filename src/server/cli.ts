@@ -6,11 +6,6 @@ import http from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { bootstrapServer } from "./index";
-import { CommandRegistry } from "./commandRegistry";
-import { FileSceneStore } from "./fileSceneStore";
-import { registerSceneCommands } from "./sceneCommands";
-import { registerExtendedCommands } from "./extendedCommands";
-import { z } from "zod";
 import { getVersion } from "./version";
 
 function argValue(name: string): string | undefined {
@@ -31,7 +26,6 @@ const hostArg = argValue("--host");
 const host = hostArg ?? process.env.INKFLOW_HOST ?? "127.0.0.1";
 const idleArg = argValue("--idle");
 const idleTimeout = Number(idleArg ?? process.env.INKFLOW_IDLE_TIMEOUT ?? 0) || undefined;
-const dataRoot = process.env.INKFLOW_DATA_DIR ?? path.join(os.tmpdir(), "inkflow");
 const packageRoot = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const appDir = process.env.INKFLOW_APP_DIR ?? path.join(packageRoot, "dist");
 const staticDir = process.env.INKFLOW_STATIC_DIR ?? path.join(appDir, "client");
@@ -178,23 +172,9 @@ if (daemonMode) {
   const heartbeat = setInterval(() => {}, 60_000);
   void heartbeat;
 } else {
-  const store = new FileSceneStore({ root: dataRoot });
-  const registry = new CommandRegistry();
-  const ctx = { now: () => Date.now(), emit: () => {} };
-  registerSceneCommands(registry, store);
-  registerExtendedCommands(registry, store, ctx);
-  registry.register({
-    name: "version",
-    meta: { title: "Version", description: "Get the inkflow version." },
-    inputSchema: z.object({}),
-    handler: async () => ({ ok: true, data: { version: getVersion() } }),
-  });
-
   const handle = bootstrapServer({
     port,
     host,
-    store,
-    registry,
     staticDir,
     appDir,
     token: process.env.INKFLOW_TOKEN,
@@ -202,6 +182,7 @@ if (daemonMode) {
   });
 
   async function shutdown() {
+    handle.bridge.close();
     handle.sessions.dispose();
     handle.httpServer.close();
     process.exit(0);

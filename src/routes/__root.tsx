@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { resolveInitialTheme, setTheme } from '@/client/lib/theme'
 import { handleStorageEvent } from '@/client/lib/preferences'
 import { SnackbarViewport } from '@/client/components/SnackbarViewport'
+import { AgentHost } from '@/client/components/AgentHost'
 import '@/client/styles/globals.css'
 
 /**
@@ -79,6 +80,7 @@ function RootDocument() {
       </head>
       <body>
         <Outlet />
+        <AgentHost />
         <SnackbarViewport />
         <Scripts />
       </body>

@@ -6,14 +6,17 @@ export * from "./extendedCommands";
 export * from "./httpServer";
 export * from "./mcpAdapter";
 export * from "./instance";
+export * from "./agentBridge";
+export * from "./browserCommands";
 
 import type { SceneStore } from "./types";
 import { CommandRegistry } from "./commandRegistry";
 import { FileSceneStore } from "./fileSceneStore";
 import os from "node:os";
 import path from "node:path";
-import { registerSceneCommands } from "./sceneCommands";
-import { registerExtendedCommands } from "./extendedCommands";
+import { registerBrowserCommands } from "./browserCommands";
+import { AgentBridge } from "./agentBridge";
+import { z } from "zod";
 import { createHttpServer, closeServer } from "./httpServer";
 import { createMcpServer } from "./mcpAdapter";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -41,10 +44,15 @@ export function bootstrapServer(options: BootstrapOptions) {
   const registry = options.registry ?? new CommandRegistry();
   const dataRoot = process.env.INKFLOW_DATA_DIR ?? path.join(os.tmpdir(), "inkflow");
   const store = options.store ?? new FileSceneStore({ root: dataRoot });
+  const bridge = new AgentBridge();
   if (!options.registry) {
-    const ctx = { now: () => Date.now(), emit: () => {} };
-    registerSceneCommands(registry, store);
-    registerExtendedCommands(registry, store, ctx);
+    registerBrowserCommands(registry, bridge);
+    registry.register({
+      name: "version",
+      meta: { title: "Version", description: "Get the inkflow version." },
+      inputSchema: z.object({}),
+      handler: async () => ({ ok: true, data: { version: options.version ?? getVersion() } }),
+    });
   }
 
   const version = options.version ?? getVersion();
@@ -67,6 +75,7 @@ export function bootstrapServer(options: BootstrapOptions) {
       await forwardToHandler(req, res, api);
     },
     onUpgrade: async (req, socket, head) => {
+      if (bridge.handleUpgrade(req, socket, head)) return;
       await sessions.upgrade(req, socket, head);
     },
     onFallback: options.appDir
@@ -99,6 +108,7 @@ export function bootstrapServer(options: BootstrapOptions) {
   const idleTimeoutMs = resolveIdleTimeout(options.idleTimeout);
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   const onIdle = options.onIdle ?? (async () => {
+    bridge.close();
     sessions.dispose();
     await closeServer(httpServer);
     process.exit(0);
@@ -113,12 +123,15 @@ export function bootstrapServer(options: BootstrapOptions) {
   httpServer.on("close", () => {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = null;
+    bridge.close();
   });
   armIdle();
 
-  writeInstanceFile({ port: options.port, token, pid: process.pid, version });
+  if (process.env.INKFLOW_NO_INSTANCE !== "1") {
+    writeInstanceFile({ port: options.port, token, pid: process.pid, version });
+  }
 
-  return { registry, store, httpServer, sessions };
+  return { registry, store, httpServer, sessions, bridge };
 }
 
 function resolveIdleTimeout(explicit?: number): number {

@@ -55,10 +55,19 @@ export function createMcpServer(options: McpAdapterOptions): McpServer {
   server.registerResource(
     "scenes",
     "inkflow://scenes",
-    { title: "Scenes", description: "List of local scenes.", mimeType: "application/json" },
-    async () => ({
-      contents: [{ uri: "inkflow://scenes", mimeType: "application/json", text: JSON.stringify(options.store.list(), null, 2) }],
-    }),
+    { title: "Scenes", description: "Scenes in the Inkflow workspace.", mimeType: "application/json" },
+    async () => {
+      let data: unknown;
+      if (options.registry.has("list_scenes")) {
+        const result = await options.registry.execute("list_scenes", {}, ctx);
+        data = result.ok ? result.data : { error: result.error };
+      } else {
+        data = options.store.list();
+      }
+      return {
+        contents: [{ uri: "inkflow://scenes", mimeType: "application/json", text: JSON.stringify(data, null, 2) }],
+      };
+    },
   );
 
   server.registerPrompt(
@@ -74,7 +83,7 @@ export function createMcpServer(options: McpAdapterOptions): McpServer {
           role: "user",
           content: {
             type: "text",
-            text: `Clean up and align the selected nodes in scene ${sceneId}. Read the scene tree first, then apply small alignment and spacing changes.`,
+            text: `Clean up and align the selected elements in scene ${sceneId}. Open the scene in the editor, read get_editor_state, then use align_elements and distribute_elements for small tidy changes.`,
           },
         },
       ],

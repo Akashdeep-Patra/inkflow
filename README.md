@@ -68,6 +68,17 @@ Useful flags: `--port <port>`, `--host <host>`, `--idle <ms>`, `--daemon`, `--ve
 
 `/health` and `/mcp` need the bearer token. The server writes it to `~/.inkflow/instance.json`, together with the port and PID. Set `INKFLOW_TOKEN` to choose your own token.
 
+## MCP
+
+The local server exposes an MCP endpoint at `/mcp`. Tools act on the real app
+through a loopback WebSocket bridge, so open Inkflow in a browser tab before
+you call a tool. The tool set covers workspace and scenes, collections, shape
+library, comments, settings, backup and restore, editor elements and actions,
+exports, presentations, view controls, and live sessions.
+
+See [Full-coverage MCP](docs/mcp-full-coverage.md) for the design, command list,
+limits, and tests.
+
 ## Features
 
 **Canvas** — rectangles, diamonds, ellipses, lines, arrows, freehand, text and frames. Hand-drawn strokes with hachure fills. Move, resize, rotate, lock, duplicate and group. Snap, zoom, minimap, zen mode and dark theme.
@@ -85,6 +96,7 @@ Useful flags: `--port <port>`, `--host <host>`, `--idle <ms>`, `--daemon`, `--ve
 ## Docs
 
 - [Architecture](docs/architecture.md) — processes, binary, daemon and MCP
+- [Full-coverage MCP](docs/mcp-full-coverage.md) — browser bridge, tools and tests
 - [Live collaboration](docs/collab-lld.md) — live-session design
 - [Editor actions](docs/editor-actions.md) — command palette and shortcuts
 - [Backup and restore](docs/backup.md) — ZIP layout and checksums

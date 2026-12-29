@@ -18,6 +18,7 @@ Inkflow is one local Bun process plus a browser app.
 | `/` | Built web app |
 | `/health` | Version and status (bearer token required) |
 | `/mcp` | MCP over Streamable HTTP (bearer token required) |
+| `/api/agent` | WebSocket bridge from browser tabs for MCP tools |
 | `/api/sessions` | Live-session routes and snapshot endpoint |
 | `/api/sessions/:token/socket` | WebSocket signalling and relay |
 
@@ -46,10 +47,25 @@ The server binds to `127.0.0.1` by default. `INKFLOW_HOST` changes the host.
 
 ## MCP and commands
 
-- `src/server/commandRegistry.ts` holds the command layer shared by the UI and MCP.
+- `src/server/commandRegistry.ts` holds the command layer exposed by MCP.
 - `src/server/mcpAdapter.ts` exposes it at `/mcp` with the MCP TypeScript SDK.
 - `src/server/mcpStdio.ts` is a stdio bridge. It forwards JSON-RPC to `/mcp` using the port and token in `instance.json`.
-- `FileSceneStore` keeps scene files under `INKFLOW_DATA_DIR` (default: a temp `inkflow` folder). Browser scenes stay in IndexedDB.
+- `src/server/agentBridge.ts` runs the `/api/agent` WebSocket bridge. It accepts
+  same-origin or loopback browser tabs and routes tool requests to the active
+  tab. Editor-only tools go to the open editor scene; workspace tools use the
+  latest tab.
+- `src/server/browserCommands.ts` defines the MCP tools backed by the browser:
+  workspace/scenes, collections, library, comments, settings, backup/restore,
+  editor elements/actions/exports, presentations, view controls, and live
+  sessions.
+- Browser tabs connect from `src/client/lib/agentBridge.ts` (mounted by
+  `AgentHost` in the root route) and answer with the real IndexedDB API and
+  live editor state. See [mcp-full-coverage.md](mcp-full-coverage.md).
+- `FileSceneStore` and the `sceneCommands`/`extendedCommands` layers remain for
+  legacy compatibility and their tests. The default server registry does not
+  register them. Browser scenes stay in IndexedDB; no server scene copy is used.
+- A browser tab must be open for browser-backed tools. If no tab or editor is
+  open, the tool returns a clear error.
 
 ## Data and backups
 

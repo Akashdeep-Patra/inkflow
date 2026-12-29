@@ -43,9 +43,9 @@ export function ShareDialog({
   sceneId: string
   sceneTitle: string
   live: LiveView | null
-  onStart: (permission: 'view' | 'edit') => Promise<void>
+  onStart: (permission: 'view' | 'edit') => Promise<unknown>
   onEnd: () => Promise<void>
-  onInvite: (name: string) => Promise<void>
+  onInvite: (name: string) => Promise<unknown>
   onRevoke: (seat: string) => Promise<void>
   onTakeOver: () => Promise<void>
   onClose: () => void
@@ -73,7 +73,7 @@ export function ShareDialog({
   const joinedNames = new Set(live?.peers.filter((peer) => peer.peerId !== live.selfId).map((peer) => peer.name))
   const byPeer = new Map((live?.cursors ?? []).map((cursor) => [cursor.peerId, cursor]))
 
-  async function run(task: () => Promise<void>) {
+  async function run(task: () => Promise<unknown>) {
     setBusy(true)
     setError('')
     try {

@@ -36,8 +36,22 @@ import {
   type Handle,
 } from '../lib/geometry'
 import { adaptiveInk, download, renderElement, renderSceneSvg, sceneThumbnail, wrapText } from '../lib/render'
-import { copyImageToClipboard, exportJson, exportJpeg, exportPdf, exportPng, exportSvg, exportWebp, slideGroups } from '../lib/export'
-import { parseMermaid, wireframeToCode } from '../lib/diagram'
+import { buildSceneExport, copyImageToClipboard, exportJson, exportJpeg, exportPdf, exportPng, exportSvg, exportWebp, slideGroups, type SceneExportFormat } from '../lib/export'
+import { parseMermaid, textToDiagram, wireframeToCode } from '../lib/diagram'
+import {
+  alignElements,
+  applyElementPatch,
+  deleteElements,
+  distributeElements,
+  duplicateElements,
+  elementFromInput,
+  importSceneElements,
+  moveElements,
+  reorderElements,
+  resizeElements,
+  rotateElements,
+} from '../lib/agentOps'
+import { useAgentScope, type AgentHandlers } from '../lib/agentBridge'
 import { ColorPicker } from './ColorPicker'
 import {
   Check,
@@ -705,6 +719,7 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
       if (!collab.token || !hostKeyRef.current) throw new Error('Start a live session first.')
       const invite = await createInvite(collab.token, hostKeyRef.current, name)
       setInvites((list) => [...list.filter((row) => row.seat !== invite.seat), invite])
+      return { ...invite, url: inviteUrl(collab.token, invite.seat) }
     },
     [collab.token],
   )
@@ -719,7 +734,7 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
   )
 
   const startSession = useCallback(
-    async (permission: 'view' | 'edit') => {
+    async (permission: 'view' | 'edit', ttlMinutes?: number) => {
       const content = {
         elements: elementsRef.current,
         appState: { ...styleRef.current, viewBackgroundColor: styleRef.current.viewBackgroundColor, theme, gridSize: grid },
@@ -729,10 +744,17 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
         workspaceId: workspace?.workspace.id ?? 'local',
         permission,
         content,
+        ttlMinutes,
       })
       rememberHostSession(sceneId, session.token)
       hostKeyRef.current = session.keyPair
       startCollab(session.token, session.keyPair)
+      return {
+        token: session.token,
+        url: session.url,
+        permission: session.permission,
+        expiresAt: session.expiresAt,
+      }
     },
     [grid, sceneId, startCollab, theme, workspace],
   )
@@ -821,7 +843,7 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
       if (saveTimer.current) window.clearTimeout(saveTimer.current)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [elements, title, style.viewBackgroundColor])
+  }, [elements, title, style.viewBackgroundColor, grid])
 
 
   // ---- element helpers ----------------------------------------------------
@@ -2210,6 +2232,675 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
 
   const statusLabel =
     status === 'saving' ? 'Saving…' : status === 'error' ? 'Not saved' : readOnly ? 'View only' : 'Saved'
+
+  // ---- agent bridge handlers ----------------------------------------------
+  const selectedNow = () => elementsRef.current.filter((el) => selectedRef.current.includes(el.id))
+  const liveContent = () => ({
+    elements: elementsRef.current,
+    appState: {
+      ...styleRef.current,
+      viewBackgroundColor: styleRef.current.viewBackgroundColor,
+      theme: themeRef.current,
+      gridSize: gridRef.current,
+    },
+  })
+  const ensureScene = (args: Record<string, unknown>) => {
+    if (args.sceneId !== undefined && args.sceneId !== sceneId) {
+      throw new Error(`Scene ${String(args.sceneId)} is not open in the editor. Open it first with open_scene.`)
+    }
+  }
+  const ensureCanEdit = () => {
+    if (readOnly) throw new Error('This scene is read-only.')
+    if (sceneLocked) throw new Error('The scene is locked. Unlock it first with set_scene_lock.')
+  }
+  const blockGuest = () => {
+    if (guestSession) throw new Error('A guest cannot download, export, or share this scene. Ask the host.')
+  }
+  const idsFrom = (args: Record<string, unknown>, fallbackSelected = true): string[] => {
+    if (Array.isArray(args.ids)) {
+      const ids = args.ids.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      if (ids.length) return ids
+    }
+    if (typeof args.id === 'string' && args.id) return [args.id]
+    if (fallbackSelected && selectedRef.current.length) return [...selectedRef.current]
+    throw new Error('Select elements first or pass ids.')
+  }
+  const liveInfo = () => {
+    const tokenNow = collab.token
+    return {
+      token: tokenNow,
+      url: tokenNow && typeof location !== 'undefined' ? `${location.origin}/s/${tokenNow}` : null,
+      status: collab.status,
+      note: collab.note,
+      role: collab.session?.role ?? null,
+      permission: collab.session?.permission ?? null,
+      expiresAt: collab.session?.expiresAt ?? null,
+      hostAway: collab.hostAway,
+      peers: collab.peers,
+      isGuest: guestSession,
+      invites: tokenNow
+        ? invites.map((invite) => ({ ...invite, url: inviteUrl(tokenNow, invite.seat) }))
+        : [],
+    }
+  }
+
+  const agentHandlers: AgentHandlers = {
+    get_scene: async (args) => {
+      const wanted = typeof args.sceneId === 'string' ? args.sceneId : sceneId
+      ensureScene({ sceneId: wanted })
+      const content = liveContent()
+      let meta: SceneMeta | null = null
+      if (!token) {
+        try {
+          meta = (await api.scene(sceneId)).scene
+        } catch {
+          meta = null
+        }
+      }
+      return {
+        scene: {
+          ...(meta ?? {
+            id: sceneId,
+            workspaceId: workspace?.workspace.id ?? 'local',
+            collectionId: null,
+            title: 'Live scene',
+            favorite: false,
+            thumbnail: null,
+            elementCount: content.elements.length,
+            version,
+            createdAt: 0,
+            updatedAt: Date.now(),
+            shared: false,
+            isPublic: false,
+          }),
+          title,
+          favorite,
+          version,
+          elementCount: content.elements.length,
+          updatedAt: Date.now(),
+          content,
+        },
+        canEdit: !readOnly,
+        live: Boolean(collab.token),
+      }
+    },
+    update_scene: async (args) => {
+      ensureScene(args)
+      ensureCanEdit()
+      const nextTitle =
+        typeof args.title === 'string' ? args.title : typeof args.name === 'string' ? args.name : undefined
+      if (args.title !== undefined && !nextTitle?.trim()) throw new Error('title must be a non-empty string.')
+      if (args.name !== undefined && !optionalTitle(nextTitle)) throw new Error('name must be a non-empty string.')
+      const nextFavorite = typeof args.favorite === 'boolean' ? args.favorite : undefined
+      const collectionId =
+        args.collectionId === null ? null : typeof args.collectionId === 'string' ? args.collectionId : undefined
+      let nextElements = elementsRef.current
+      let nextStyle = styleRef.current
+      let nextGrid = gridRef.current
+      let contentTouched = false
+      if (args.content && typeof args.content === 'object' && !Array.isArray(args.content)) {
+        const offered = args.content as Record<string, unknown>
+        if (Array.isArray(offered.elements)) {
+          nextElements = offered.elements.map((el) => elementFromInput(el))
+          commit(nextElements)
+          setSelected([])
+          contentTouched = true
+        }
+        if (offered.appState && typeof offered.appState === 'object' && !Array.isArray(offered.appState)) {
+          const app = { ...(offered.appState as Record<string, unknown>) }
+          if (app.gridSize === null || typeof app.gridSize === 'number') {
+            nextGrid = app.gridSize as number | null
+            setGrid(nextGrid)
+          }
+          delete app.theme
+          delete app.gridSize
+          nextStyle = { ...styleRef.current, ...(app as Partial<typeof DEFAULT_STATE>) }
+          setStyle(nextStyle)
+          contentTouched = true
+        }
+      }
+      if (nextTitle !== undefined) setTitle(nextTitle)
+      if (nextFavorite !== undefined) setFavorite(nextFavorite)
+      if (!token && (contentTouched || nextTitle !== undefined)) {
+        await persist(nextElements, nextTitle ?? titleRef.current, nextStyle.viewBackgroundColor, false)
+      }
+      const metaPatch: { favorite?: boolean; collectionId?: string | null } = {}
+      if (nextFavorite !== undefined) metaPatch.favorite = nextFavorite
+      if (collectionId !== undefined) metaPatch.collectionId = collectionId
+      if (!token && Object.keys(metaPatch).length) await api.updateScene(sceneId, metaPatch)
+      return {
+        scene: {
+          id: sceneId,
+          title: nextTitle ?? titleRef.current,
+          favorite: nextFavorite ?? favorite,
+          collectionId: collectionId ?? null,
+          version,
+          updatedAt: Date.now(),
+          content: { elements: nextElements, appState: { ...nextStyle, theme: themeRef.current, gridSize: nextGrid } },
+        },
+      }
+    },
+    get_editor_state: async (args) => {
+      ensureScene(args)
+      const currentSlides = slideGroups(elementsRef.current)
+      return {
+        sceneId,
+        isGuest: guestSession,
+        readOnly,
+        sceneLocked,
+        status,
+        title,
+        favorite,
+        version,
+        tool,
+        view: viewRef.current,
+        style: styleRef.current,
+        theme: themeRef.current,
+        grid: gridRef.current,
+        elements: elementsRef.current,
+        selected: selectedRef.current,
+        selectedElements: selectedNow(),
+        canUndo: historyRef.current.past.length > 0,
+        canRedo: historyRef.current.future.length > 0,
+        panel,
+        presenting: presenting ? { index: presenting.index, count: presenting.slides.length } : null,
+        zen,
+        showMinimap,
+        showProperties,
+        fullscreen: isFullscreen,
+        libraries: libraries.map((item) => ({ id: item.id, name: item.name, count: item.elements.length, createdAt: item.createdAt })),
+        counts: {
+          elements: elementsRef.current.length,
+          selected: selectedRef.current.length,
+          slides: currentSlides.length,
+        },
+        live: liveInfo(),
+      }
+    },
+    run_editor_action: async (args) => {
+      const action = typeof args.action === 'string' ? args.action : ''
+      if (!action || !Object.prototype.hasOwnProperty.call(actions, action)) {
+        throw new Error(`Unknown editor action: ${action}.`)
+      }
+      const id = action as EditorActionId
+      if (guestSession && guestBlocked.includes(id)) {
+        throw new Error('A guest cannot download or share this scene. Ask the host.')
+      }
+      if (id === 'deleteScene') {
+        if (readOnly) throw new Error('This scene is read-only.')
+        await api.deleteScene(sceneId)
+        window.setTimeout(() => onExit(), 180)
+        return { action: id, ok: true, deleted: true }
+      }
+      actions[id].action()
+      return { action: id, ok: true }
+    },
+    set_tool: async (args) => {
+      const value = typeof args.tool === 'string' ? args.tool : ''
+      if (!Object.prototype.hasOwnProperty.call(TOOL_BY_ID, value)) {
+        throw new Error(`Unknown tool: ${value}. Use one of ${Object.keys(TOOL_BY_ID).join(', ')}.`)
+      }
+      activateTool(value as Tool)
+      return { tool: value }
+    },
+    select_elements: async (args) => {
+      if (!Array.isArray(args.ids)) throw new Error('ids must be an array of element ids.')
+      const ids = args.ids.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      const missing = ids.filter((id) => !elementsRef.current.some((el) => el.id === id))
+      if (missing.length) throw new Error(`Element not found: ${missing.join(', ')}.`)
+      setSelected(ids)
+      return { selected: ids }
+    },
+    select_all: async () => {
+      const ids = elementsRef.current.filter((el) => !el.locked).map((el) => el.id)
+      setSelected(ids)
+      return { selected: ids }
+    },
+    clear_selection: async () => {
+      setSelected([])
+      return { selected: [] }
+    },
+    get_selection: async () => {
+      return { ids: selectedRef.current, elements: selectedNow() }
+    },
+    save_selection_to_library: async (args) => {
+      blockGuest()
+      if (!selectedRef.current.length) throw new Error('Select elements first.')
+      const selected = selectedNow()
+      const explicit = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : ''
+      const suggested =
+        selected
+          .map((el) => el.text?.trim())
+          .filter(Boolean)
+          .join(' ')
+          .slice(0, 40) || `${selected.length} shapes`
+      const name = explicit || suggested
+      const result = await api.saveLibrary({ name, elements: selected })
+      await refreshLibraries()
+      return { item: result.library }
+    },
+    insert_library_item: async (args) => {
+      ensureCanEdit()
+      const id = typeof args.libraryItemId === 'string' ? args.libraryItemId : ''
+      if (!id) throw new Error('libraryItemId must be a non-empty string.')
+      let item = libraries.find((entry) => entry.id === id)
+      if (!item) {
+        const result = await api.libraries()
+        item = result.libraries.find((entry) => entry.id === id)
+      }
+      if (!item) throw new Error(`Library item not found: ${id}.`)
+      const copies = item.elements.map((el) => ({ ...newElement(el.type), ...el, id: crypto.randomUUID() }))
+      const box = boundsOf(copies)
+      const offset = box
+        ? { x: viewRef.current.scrollX + 80 - box.x, y: viewRef.current.scrollY + 80 - box.y }
+        : { x: 0, y: 0 }
+      const positioned = copies.map((el) => ({ ...el, x: el.x + offset.x, y: el.y + offset.y }))
+      insertElements(positioned, `Inserted ${item.name}.`)
+      return { inserted: positioned.map((el) => el.id), name: item.name }
+    },
+    add_element: async (args) => {
+      ensureCanEdit()
+      const element = elementFromInput(args)
+      commit([...elementsRef.current, element])
+      setSelected([element.id])
+      return { element, id: element.id }
+    },
+    add_elements: async (args) => {
+      ensureCanEdit()
+      if (!Array.isArray(args.elements) || !args.elements.length) {
+        throw new Error('elements must be a non-empty array.')
+      }
+      const elements = args.elements.map((el) => elementFromInput(el))
+      commit([...elementsRef.current, ...elements])
+      const ids = elements.map((el) => el.id)
+      setSelected(ids)
+      return { elements, ids }
+    },
+    update_elements: async (args) => {
+      ensureCanEdit()
+      const ids = idsFrom(args)
+      if (!args.patch || typeof args.patch !== 'object' || Array.isArray(args.patch)) {
+        throw new Error('patch must be an object.')
+      }
+      const next = applyElementPatch(elementsRef.current, ids, args.patch as Record<string, unknown>)
+      commit(next)
+      return { updated: ids, elements: next.filter((el) => ids.includes(el.id)) }
+    },
+    delete_elements: async (args) => {
+      ensureCanEdit()
+      if (!Array.isArray(args.ids) || !args.ids.length) throw new Error('ids must be a non-empty array.')
+      const ids = args.ids.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      const result = deleteElements(elementsRef.current, ids)
+      if (!result.removed.length && result.locked.length) {
+        throw new Error(`Element ${result.locked[0]} is locked. Unlock it first.`)
+      }
+      commit(result.elements)
+      setSelected(selectedRef.current.filter((id) => !result.removed.includes(id)))
+      return { deleted: result.removed, keptLocked: result.locked }
+    },
+    delete_selection: async () => {
+      ensureCanEdit()
+      if (!selectedRef.current.length) throw new Error('Select elements first.')
+      const result = deleteElements(elementsRef.current, selectedRef.current)
+      if (!result.removed.length && result.locked.length) {
+        throw new Error(`Element ${result.locked[0]} is locked. Unlock it first.`)
+      }
+      commit(result.elements)
+      setSelected([])
+      return { deleted: result.removed, keptLocked: result.locked }
+    },
+    duplicate_elements: async (args) => {
+      ensureCanEdit()
+      const ids = idsFrom(args)
+      const offset = typeof args.offset === 'number' && Number.isFinite(args.offset) ? args.offset : 20
+      const result = duplicateElements(elementsRef.current, ids, offset)
+      if (!result.copies.length) throw new Error('No unlocked elements matched to duplicate.')
+      commit(result.elements)
+      setSelected(result.copies.map((el) => el.id))
+      return { copies: result.copies, ids: result.copies.map((el) => el.id) }
+    },
+    move_elements: async (args) => {
+      ensureCanEdit()
+      const ids = idsFrom(args)
+      const dx = typeof args.dx === 'number' && Number.isFinite(args.dx) ? args.dx : 0
+      const dy = typeof args.dy === 'number' && Number.isFinite(args.dy) ? args.dy : 0
+      if (!dx && !dy) throw new Error('Pass a non-zero dx or dy.')
+      const next = moveElements(elementsRef.current, ids, dx, dy)
+      commit(next)
+      return { moved: ids, elements: next.filter((el) => ids.includes(el.id)) }
+    },
+    resize_elements: async (args) => {
+      ensureCanEdit()
+      const ids = idsFrom(args)
+      const patch: { x?: number; y?: number; width?: number; height?: number; keepAspect?: boolean } = {}
+      for (const key of ['x', 'y', 'width', 'height'] as const) {
+        if (typeof args[key] === 'number' && Number.isFinite(args[key])) patch[key] = args[key] as number
+      }
+      if (typeof args.keepAspect === 'boolean') patch.keepAspect = args.keepAspect
+      if (!Object.keys(patch).length) throw new Error('Pass x, y, width, or height.')
+      const next = resizeElements(elementsRef.current, ids, patch)
+      commit(next)
+      return { resized: ids, elements: next.filter((el) => ids.includes(el.id)) }
+    },
+    rotate_elements: async (args) => {
+      ensureCanEdit()
+      const ids = idsFrom(args)
+      if (typeof args.angle !== 'number' || !Number.isFinite(args.angle)) throw new Error('angle must be a number.')
+      const next = rotateElements(elementsRef.current, ids, args.angle)
+      commit(next)
+      return { rotated: ids, elements: next.filter((el) => ids.includes(el.id)) }
+    },
+    align_elements: async (args) => {
+      ensureCanEdit()
+      const ids = idsFrom(args)
+      const alignment = args.alignment
+      if (
+        alignment !== 'left' &&
+        alignment !== 'center' &&
+        alignment !== 'right' &&
+        alignment !== 'top' &&
+        alignment !== 'middle' &&
+        alignment !== 'bottom'
+      ) {
+        throw new Error('alignment must be left, center, right, top, middle, or bottom.')
+      }
+      const next = alignElements(elementsRef.current, ids, alignment)
+      commit(next)
+      return { alignment, elements: next.filter((el) => ids.includes(el.id)) }
+    },
+    distribute_elements: async (args) => {
+      ensureCanEdit()
+      const ids = idsFrom(args)
+      const axis = args.axis
+      if (axis !== 'horizontal' && axis !== 'vertical') throw new Error('axis must be horizontal or vertical.')
+      const next = distributeElements(elementsRef.current, ids, axis)
+      commit(next)
+      return { axis, elements: next.filter((el) => ids.includes(el.id)) }
+    },
+    set_style: async (args) => {
+      ensureCanEdit()
+      if (!args.patch || typeof args.patch !== 'object' || Array.isArray(args.patch)) {
+        throw new Error('patch must be an object.')
+      }
+      const patch = args.patch as Record<string, unknown>
+      for (const key of Object.keys(patch)) {
+        if (!Object.prototype.hasOwnProperty.call(styleRef.current, key)) {
+          throw new Error(`Unknown style key: ${key}.`)
+        }
+      }
+      updateStyle(patch as Partial<typeof DEFAULT_STATE>)
+      return {
+        style: { ...styleRef.current, ...(patch as Partial<typeof DEFAULT_STATE>) },
+        selected: selectedNow(),
+      }
+    },
+    lock_elements: async (args) => {
+      ensureCanEdit()
+      if (!Array.isArray(args.ids) || !args.ids.length) throw new Error('ids must be a non-empty array.')
+      if (typeof args.locked !== 'boolean') throw new Error('locked must be a boolean.')
+      const ids = args.ids.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      const next = applyElementPatch(elementsRef.current, ids, { locked: args.locked })
+      commit(next)
+      return { locked: args.locked, ids, elements: next.filter((el) => ids.includes(el.id)) }
+    },
+    set_scene_lock: async (args) => {
+      if (typeof args.locked !== 'boolean') throw new Error('locked must be a boolean.')
+      setSceneLock(args.locked)
+      return { sceneLocked: args.locked }
+    },
+    layer_order: async (args) => {
+      ensureCanEdit()
+      const ids = idsFrom(args)
+      const order = args.order
+      if (order !== 'front' && order !== 'back' && order !== 'forward' && order !== 'backward') {
+        throw new Error('order must be front, back, forward, or backward.')
+      }
+      const next = reorderElements(elementsRef.current, ids, order)
+      commit(next)
+      return { order, ids }
+    },
+    undo: async () => {
+      ensureCanEdit()
+      const undone = historyRef.current.past.length > 0
+      if (undone) undo()
+      return { undone }
+    },
+    redo: async () => {
+      ensureCanEdit()
+      const redone = historyRef.current.future.length > 0
+      if (redone) redo()
+      return { redone }
+    },
+    copy_selection: async () => {
+      if (!selectedRef.current.length) throw new Error('Select elements first.')
+      copySelected()
+      return { copied: [...selectedRef.current] }
+    },
+    cut_selection: async () => {
+      ensureCanEdit()
+      if (!selectedRef.current.length) throw new Error('Select elements first.')
+      const cut = [...selectedRef.current]
+      copySelected()
+      deleteSelected()
+      return { cut }
+    },
+    paste_clipboard: async () => {
+      ensureCanEdit()
+      if (!clipboardRef.current.length) throw new Error('Clipboard is empty.')
+      pasteClipboard()
+      return { pasted: clipboardRef.current.length }
+    },
+    add_template: async (args) => {
+      ensureCanEdit()
+      const template = args.template
+      if (template !== 'welcome' && template !== 'flow') throw new Error('template must be welcome or flow.')
+      applyTemplate(template)
+      return { template, ok: true }
+    },
+    import_scene_data: async (args) => {
+      ensureCanEdit()
+      const elements = importSceneElements(args.data)
+      const mode = args.mode === 'replace' ? 'replace' : 'append'
+      if (mode === 'replace') {
+        commit(elements)
+        setSelected(elements.map((el) => el.id))
+      } else {
+        insertElements(elements, 'Scene imported.')
+      }
+      return { imported: elements.length, ids: elements.map((el) => el.id), mode }
+    },
+    import_mermaid: async (args) => {
+      ensureCanEdit()
+      if (typeof args.source !== 'string' || !args.source.trim()) throw new Error('source must be a non-empty string.')
+      const generated = parseMermaid(args.source)
+      if (!generated.length) throw new Error('Could not read that Mermaid diagram.')
+      insertElements(generated, 'Mermaid imported.')
+      return { imported: generated.length, ids: generated.map((el) => el.id) }
+    },
+    generate_diagram: async (args) => {
+      ensureCanEdit()
+      if (typeof args.prompt !== 'string' || !args.prompt.trim()) throw new Error('prompt must be a non-empty string.')
+      const generated = textToDiagram(args.prompt)
+      if (!generated.length) throw new Error('Could not generate a diagram from that prompt.')
+      insertElements(generated, 'Diagram generated.')
+      return { imported: generated.length, ids: generated.map((el) => el.id) }
+    },
+    export_scene: async (args) => {
+      const wanted = typeof args.sceneId === 'string' ? args.sceneId : sceneId
+      ensureScene({ sceneId: wanted })
+      blockGuest()
+      const format = args.format as SceneExportFormat
+      const allowed: SceneExportFormat[] = ['json', 'inkflow', 'png', 'jpeg', 'webp', 'svg', 'pdf']
+      if (!allowed.includes(format)) throw new Error(`Unknown export format: ${String(args.format)}.`)
+      const background =
+        typeof args.background === 'string' && args.background.trim()
+          ? args.background
+          : styleRef.current.viewBackgroundColor || canvasBg
+      const scale = typeof args.scale === 'number' && Number.isFinite(args.scale) ? args.scale : 2
+      return await buildSceneExport({
+        elements: elementsRef.current,
+        appState: {
+          ...styleRef.current,
+          viewBackgroundColor: background,
+          theme: themeRef.current,
+          gridSize: gridRef.current,
+        },
+        background,
+        format,
+        scale,
+      })
+    },
+    export_wireframe_html: async (args) => {
+      blockGuest()
+      let source: SceneElement[]
+      if (Array.isArray(args.ids) && args.ids.length) {
+        const ids = args.ids.filter((id): id is string => typeof id === 'string')
+        source = elementsRef.current.filter((el) => ids.includes(el.id))
+      } else {
+        const selected = selectedNow()
+        source = selected.length ? selected : elementsRef.current.filter((el) => el.type === 'frame')
+      }
+      if (!source.length) throw new Error('Select shapes or a frame first, or pass ids.')
+      return { filename: 'prototype.html', mimeType: 'text/html', html: wireframeToCode(source) }
+    },
+    start_presentation: async () => {
+      const slidesNow = slideGroups(elementsRef.current)
+      if (!slidesNow.length) throw new Error('The scene is empty.')
+      setPresenting({ slides: slidesNow, index: 0 })
+      return { slides: slidesNow.length, index: 0 }
+    },
+    set_presentation_slide: async (args) => {
+      if (!presenting) throw new Error('Start a presentation first.')
+      if (typeof args.index !== 'number' || !Number.isInteger(args.index)) throw new Error('index must be an integer.')
+      if (args.index < 0 || args.index >= presenting.slides.length) {
+        throw new Error(`index must be between 0 and ${presenting.slides.length - 1}.`)
+      }
+      setPresenting({ ...presenting, index: args.index })
+      return { index: args.index, slides: presenting.slides.length }
+    },
+    end_presentation: async () => {
+      setPresenting(null)
+      return { ok: true }
+    },
+    set_view: async (args) => {
+      if (args.fit === true) {
+        fitToContent()
+        return { fit: true }
+      }
+      const next = { ...viewRef.current }
+      let changed = false
+      if (typeof args.zoom === 'number' && Number.isFinite(args.zoom)) {
+        if (args.zoom <= 0) throw new Error('zoom must be greater than zero.')
+        next.zoom = args.zoom
+        changed = true
+      }
+      if (typeof args.scrollX === 'number' && Number.isFinite(args.scrollX)) {
+        next.scrollX = args.scrollX
+        changed = true
+      }
+      if (typeof args.scrollY === 'number' && Number.isFinite(args.scrollY)) {
+        next.scrollY = args.scrollY
+        changed = true
+      }
+      if (!changed) throw new Error('Pass zoom, scrollX, scrollY, or fit.')
+      setView(next)
+      return { view: next }
+    },
+    set_grid_size: async (args) => {
+      if (args.gridSize !== null && (typeof args.gridSize !== 'number' || !Number.isFinite(args.gridSize) || args.gridSize <= 0)) {
+        throw new Error('gridSize must be a positive number or null.')
+      }
+      setGrid(args.gridSize as number | null)
+      return { gridSize: args.gridSize }
+    },
+    set_minimap: async (args) => {
+      if (typeof args.visible !== 'boolean') throw new Error('visible must be a boolean.')
+      setShowMinimap(args.visible)
+      return { visible: args.visible }
+    },
+    set_zen: async (args) => {
+      if (typeof args.enabled !== 'boolean') throw new Error('enabled must be a boolean.')
+      setZen(args.enabled)
+      return { zen: args.enabled }
+    },
+    set_properties_panel: async (args) => {
+      if (typeof args.visible !== 'boolean') throw new Error('visible must be a boolean.')
+      setShowProperties(args.visible)
+      return { visible: args.visible }
+    },
+    set_theme: async (args) => {
+      if (args.theme !== 'light' && args.theme !== 'dark') throw new Error('theme must be light or dark.')
+      // Switching theme reloads the saved scene, so save pending edits first.
+      if (!token && !readOnly && loadedRef.current) {
+        await persist(elementsRef.current, titleRef.current, styleRef.current.viewBackgroundColor, false)
+      }
+      setTheme(args.theme)
+      return { theme: args.theme }
+    },
+    toggle_fullscreen: async (args) => {
+      const currently = Boolean(document.fullscreenElement)
+      const want = typeof args.enabled === 'boolean' ? args.enabled : !currently
+      if (want === currently) return { fullscreen: currently }
+      if (want) {
+        if (!document.documentElement.requestFullscreen) throw new Error('Fullscreen is not available.')
+        await document.documentElement.requestFullscreen()
+      } else if (document.exitFullscreen) {
+        await document.exitFullscreen()
+      }
+      return { fullscreen: Boolean(document.fullscreenElement) }
+    },
+    start_live_session: async (args) => {
+      blockGuest()
+      if (!workspace && !elementsRef.current.length) {
+        throw new Error('Open a saved scene before starting a live session.')
+      }
+      const permission = args.permission === 'view' ? 'view' : 'edit'
+      const ttlMinutes =
+        typeof args.ttlMinutes === 'number' && Number.isFinite(args.ttlMinutes) ? Math.trunc(args.ttlMinutes) : undefined
+      return await startSession(permission, ttlMinutes)
+    },
+    get_live_session: async () => {
+      if (!collab.token) return { live: null }
+      return { live: liveInfo() }
+    },
+    end_live_session: async () => {
+      if (!collab.token) throw new Error('No live session is active.')
+      await endSession()
+      return { ok: true }
+    },
+    create_live_invite: async (args) => {
+      blockGuest()
+      if (typeof args.name !== 'string' || !args.name.trim()) throw new Error('name must be a non-empty string.')
+      if (!collab.token) throw new Error('Start a live session first.')
+      return await addInvite(args.name.trim())
+    },
+    list_live_invites: async () => {
+      if (!collab.token) return { token: null, invites: [] }
+      return { token: collab.token, invites: liveInfo().invites }
+    },
+    revoke_live_invite: async (args) => {
+      blockGuest()
+      if (typeof args.seat !== 'string' || !args.seat) throw new Error('seat must be a non-empty string.')
+      if (!collab.token) throw new Error('Start a live session first.')
+      if (!invites.some((invite) => invite.seat === args.seat)) {
+        throw new Error(`Invite not found: ${args.seat}.`)
+      }
+      await removeInvite(args.seat)
+      return { revoked: args.seat }
+    },
+    take_host: async () => {
+      if (!token || !collab.session) throw new Error('Join a live session as a guest first.')
+      await takeOver()
+      return { ok: true }
+    },
+  }
+
+  function optionalTitle(value: string | undefined) {
+    return typeof value === 'string' && value.trim() ? value : undefined
+  }
+
+  useAgentScope('editor', agentHandlers, sceneId)
+
 
   if (status === 'loading' && !elements.length && !loadedRef.current) {
     return <EditorSkeleton theme={theme} />
