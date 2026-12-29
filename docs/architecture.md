@@ -24,6 +24,14 @@ Inkflow is one local Bun process plus a browser app.
 
 The server binds to `127.0.0.1` by default. `INKFLOW_HOST` changes the host.
 
+## Local domains
+
+The server accepts loopback hosts and the configured domain list (default
+`inkflow.com`, `inkflow.app`, `inflow.com`, `inflow.app` and their subdomains)
+in Host and Origin checks for HTTP, live sessions, and the agent bridge.
+`--domain-port` starts the reverse-proxy gateway for those domains. The daemon
+supervisor owns the gateway in daemon mode. See [local-domains.md](local-domains.md).
+
 ## Instance files
 
 | File | Content |
@@ -48,6 +56,9 @@ The server binds to `127.0.0.1` by default. `INKFLOW_HOST` changes the host.
 ## MCP and commands
 
 - `src/server/commandRegistry.ts` holds the command layer exposed by MCP.
+- `src/server/domains.ts` — allowed local domain list and Host/Origin matchers.
+- `src/server/domainGateway.ts` — reverse proxy for local domains, including
+  WebSocket upgrades.
 - `src/server/mcpAdapter.ts` exposes it at `/mcp` with the MCP TypeScript SDK.
 - `src/server/mcpStdio.ts` is a stdio bridge. It forwards JSON-RPC to `/mcp` using the port and token in `instance.json`.
 - `src/server/agentBridge.ts` runs the `/api/agent` WebSocket bridge. It accepts

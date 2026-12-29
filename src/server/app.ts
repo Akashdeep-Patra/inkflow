@@ -7,7 +7,7 @@ import type { SessionManager } from './collab/sessions'
  * API routes for the local server. Scene data lives in the browser
  * (IndexedDB); the server only runs live sessions.
  */
-export function createApp(sessions: SessionManager) {
+export function createApp(sessions: SessionManager, domains: string[] = []) {
   const app = new Hono()
 
   app.use('/api/*', async (c, next) => {
@@ -24,7 +24,7 @@ export function createApp(sessions: SessionManager) {
   )
 
   // Live sessions are public: the link token is the whole permission to join.
-  app.route('/', collabRoutes(sessions))
+  app.route('/', collabRoutes(sessions, domains))
 
   app.notFound((c) => c.json({ error: 'Endpoint not found.' }, 404))
   app.onError(() => Response.json({ error: 'Something went wrong. Please try again.' }, { status: 500 }))

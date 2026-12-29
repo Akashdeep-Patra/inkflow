@@ -7,6 +7,8 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { bootstrapServer } from "./index";
 import { getVersion } from "./version";
+import { parseDomains } from "./domains";
+import { createDomainGateway, type DomainGatewayServer } from "./domainGateway";
 
 function argValue(name: string): string | undefined {
   const index = process.argv.indexOf(name);
@@ -26,6 +28,12 @@ const hostArg = argValue("--host");
 const host = hostArg ?? process.env.INKFLOW_HOST ?? "127.0.0.1";
 const idleArg = argValue("--idle");
 const idleTimeout = Number(idleArg ?? process.env.INKFLOW_IDLE_TIMEOUT ?? 0) || undefined;
+const domains = parseDomains(argValue("--domains") ?? process.env.INKFLOW_DOMAINS);
+const domainPortArg = argValue("--domain-port") ?? process.env.INKFLOW_DOMAIN_PORT;
+const domainPort = domainPortArg ? Number(domainPortArg) : undefined;
+const domainHost = argValue("--domain-host") ?? process.env.INKFLOW_DOMAIN_HOST ?? "127.0.0.1";
+const domainCert = argValue("--domain-cert") ?? process.env.INKFLOW_DOMAIN_CERT;
+const domainKey = argValue("--domain-key") ?? process.env.INKFLOW_DOMAIN_KEY;
 const packageRoot = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const appDir = process.env.INKFLOW_APP_DIR ?? path.join(packageRoot, "dist");
 const staticDir = process.env.INKFLOW_STATIC_DIR ?? path.join(appDir, "client");
@@ -79,7 +87,7 @@ function isScriptMode(): boolean {
 }
 
 function spawnServerChild() {
-  const args = ["--port", String(port), "--host", host];
+  const args = ["--port", String(port), "--host", host, "--domains", domains.join(",")];
   if (idleTimeout) args.push("--idle", String(idleTimeout));
   const env = { ...process.env, INKFLOW_NO_DAEMON_CHECK: "1" };
   if (isScriptMode()) {
@@ -94,6 +102,23 @@ if (daemonMode) {
   let starting = false;
   let idleListener: http.Server | null = null;
   let crashTimer: ReturnType<typeof setTimeout> | null = null;
+  let domainGateway: DomainGatewayServer | null = null;
+  if (domainPort) {
+    const targetHost = !host || host === "0.0.0.0" || host === "::" || host === "[::]" ? "127.0.0.1" : host;
+    domainGateway = createDomainGateway({
+      host: domainHost,
+      port: domainPort,
+      targetHost,
+      targetPort: port,
+      domains,
+      cert: domainCert,
+      key: domainKey,
+    });
+    domainGateway.on("error", (error: Error) => {
+      console.error(`Inkflow domain gateway error: ${error.message}`);
+    });
+    domainGateway.listen(domainPort, domainHost);
+  }
 
   const startChild = () => {
     if (child || starting) return;
@@ -155,6 +180,7 @@ if (daemonMode) {
   const shutdown = () => {
     if (crashTimer) clearTimeout(crashTimer);
     removeDaemonInfo();
+    if (domainGateway) domainGateway.close();
     if (idleListener) {
       try { (idleListener as any).closeAllConnections?.(); } catch {}
       idleListener.close();
@@ -179,11 +205,17 @@ if (daemonMode) {
     appDir,
     token: process.env.INKFLOW_TOKEN,
     idleTimeout,
+    domains,
+    domainPort,
+    domainHost,
+    domainCert,
+    domainKey,
   });
 
   async function shutdown() {
     handle.bridge.close();
     handle.sessions.dispose();
+    if (handle.gateway) handle.gateway.close();
     handle.httpServer.close();
     process.exit(0);
   }

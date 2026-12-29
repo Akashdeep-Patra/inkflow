@@ -26,4 +26,26 @@ describe("http security", () => {
     expect(status).toBe(403);
     await closeServer(server);
   });
+
+  it("accepts requests for configured local domains and their subdomains", async () => {
+    const server = createHttpServer({
+      port: 0,
+      allowedDomains: ["inkflow.com", "inkflow.app", "inflow.com", "inflow.app"],
+    });
+    await new Promise<void>((resolve) => server.on("listening", () => resolve()));
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const statusFor = (headers: Record<string, string>) =>
+      new Promise<number>((resolve, reject) => {
+        http.get({ host: "127.0.0.1", port, path: "/health", headers }, (res) => resolve(res.statusCode ?? 0)).on("error", reject);
+      });
+    expect(await statusFor({ Host: "app.inkflow.app", Origin: "https://app.inkflow.app" })).toBe(200);
+    expect(await statusFor({ Host: "docs.inflow.com", Origin: "http://docs.inflow.com" })).toBe(200);
+    // A reverse proxy may rewrite Host to loopback while the browser keeps the domain Origin.
+    expect(await statusFor({ Host: `127.0.0.1:${port}`, Origin: "https://inkflow.com" })).toBe(200);
+    expect(await statusFor({ Host: "evil.example" })).toBe(403);
+    expect(await statusFor({ Host: "inkflow.com.evil.example" })).toBe(403);
+    expect(await statusFor({ Host: "app.inkflow.com", Origin: "https://evil.example" })).toBe(403);
+    await closeServer(server);
+  });
 });

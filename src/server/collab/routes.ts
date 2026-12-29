@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { SceneContent } from '../../shared/types'
 import { sha256Hex, type CollabSession } from './sessionObject'
 import type { SessionManager } from './sessions'
+import { isOriginAllowed } from '../domains'
 
 /**
  * Public routes for live sessions. They hold no data: every call is a thin
@@ -11,17 +12,17 @@ import type { SessionManager } from './sessions'
 
 const MAX_CONTENT = 4 * 1024 * 1024
 
-function sameOrigin(request: Request): boolean {
+function sameOrigin(request: Request, domains: string[]): boolean {
   const origin = request.headers.get('Origin')
   if (!origin) return true // a same-origin GET or a non-browser client
   try {
-    return new URL(origin).host === new URL(request.url).host
+    return isOriginAllowed(origin, new URL(request.url).host, domains)
   } catch {
     return false
   }
 }
 
-export function collabRoutes(sessions: SessionManager) {
+export function collabRoutes(sessions: SessionManager, domains: string[] = []) {
   const app = new Hono()
 
   const call = (session: CollabSession, path: string, body: unknown) =>
@@ -34,7 +35,7 @@ export function collabRoutes(sessions: SessionManager) {
     )
 
   app.post('/api/sessions', async (c) => {
-    if (!sameOrigin(c.req.raw))
+    if (!sameOrigin(c.req.raw, domains))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as {
       sceneId?: string
@@ -72,7 +73,7 @@ export function collabRoutes(sessions: SessionManager) {
   })
 
   app.post('/api/sessions/:token/link-create', async (c) => {
-    if (!sameOrigin(c.req.raw))
+    if (!sameOrigin(c.req.raw, domains))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as { data?: string; sig?: string } | null
     if (!body?.data || !body.sig) return c.json({ error: 'A signed invite is required.' }, 400)
@@ -82,7 +83,7 @@ export function collabRoutes(sessions: SessionManager) {
   })
 
   app.post('/api/sessions/:token/link-revoke', async (c) => {
-    if (!sameOrigin(c.req.raw))
+    if (!sameOrigin(c.req.raw, domains))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as { data?: string; sig?: string } | null
     if (!body?.data || !body.sig) return c.json({ error: 'A signed invite is required.' }, 400)
@@ -98,7 +99,7 @@ export function collabRoutes(sessions: SessionManager) {
   })
 
   app.post('/api/sessions/:token/join', async (c) => {
-    if (!sameOrigin(c.req.raw))
+    if (!sameOrigin(c.req.raw, domains))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as {
       pubkey?: string
@@ -122,7 +123,7 @@ export function collabRoutes(sessions: SessionManager) {
   })
 
   app.post('/api/sessions/:token/snapshot', async (c) => {
-    if (!sameOrigin(c.req.raw))
+    if (!sameOrigin(c.req.raw, domains))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as { data?: string; sig?: string } | null
     if (!body?.data) return c.json({ error: 'A snapshot is required.' }, 400)
@@ -132,7 +133,7 @@ export function collabRoutes(sessions: SessionManager) {
   })
 
   app.post('/api/sessions/:token/end', async (c) => {
-    if (!sameOrigin(c.req.raw))
+    if (!sameOrigin(c.req.raw, domains))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as { nonce?: string; sig?: string } | null
     const endSession = sessions.get(await sha256Hex(c.req.param('token')))
@@ -141,7 +142,7 @@ export function collabRoutes(sessions: SessionManager) {
   })
 
   app.post('/api/sessions/:token/handover', async (c) => {
-    if (!sameOrigin(c.req.raw))
+    if (!sameOrigin(c.req.raw, domains))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as {
       peerId?: string

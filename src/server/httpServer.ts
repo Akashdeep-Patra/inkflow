@@ -3,11 +3,13 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { embeddedAsset } from "./embedded";
+import { isHostHeaderAllowed, isOriginAllowed } from "./domains";
 
 export type HttpServerOptions = {
   port: number;
   host?: string;
   allowedHost?: string;
+  allowedDomains?: string[];
   allowedOrigins?: string[];
   token?: string;
   staticDir?: string;
@@ -23,16 +25,21 @@ export function createHttpServer(options: HttpServerOptions): http.Server {
   const server = http.createServer(async (req, res) => {
     // Security checks. Loopback bind is required by contract; these checks
     // reject DNS rebinding and unauthenticated access.
-    if (options.allowedHost && req.headers.host && !isHostAllowed(req.headers.host, options.allowedHost)) {
+    const checkHost = !!options.allowedHost || (options.allowedDomains?.length ?? 0) > 0;
+    if (checkHost && req.headers.host && !isHostHeaderAllowed(req.headers.host, options.allowedDomains ?? [], options.allowedHost)) {
       res.statusCode = 403;
       res.end("Forbidden");
       return;
     }
     const origin = req.headers.origin;
-    if (origin && options.allowedOrigins && !options.allowedOrigins.includes(origin)) {
-      res.statusCode = 403;
-      res.end("Forbidden");
-      return;
+    if (origin) {
+      const exactAllowed = options.allowedOrigins?.includes(origin) ?? false;
+      const domainsAllowed = (options.allowedDomains?.length ?? 0) > 0 && isOriginAllowed(origin, req.headers.host, options.allowedDomains ?? []);
+      if ((options.allowedOrigins || (options.allowedDomains?.length ?? 0) > 0) && !exactAllowed && !domainsAllowed) {
+        res.statusCode = 403;
+        res.end("Forbidden");
+        return;
+      }
     }
     const url = req.url ?? "/";
     if (url === "/health" || url.startsWith("/health?")) {
@@ -98,11 +105,6 @@ export function createHttpServer(options: HttpServerOptions): http.Server {
   }
   server.listen(options.port, host);
   return server;
-}
-
-function isHostAllowed(host: string, allowed: string): boolean {
-  if (!allowed) return true;
-  return host === allowed;
 }
 
 async function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, root: string): Promise<boolean> {

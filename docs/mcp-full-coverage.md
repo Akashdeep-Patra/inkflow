@@ -165,13 +165,13 @@ MCP client (stdio bridge or HTTP)
 - `tests/client/exportData.test.ts` — JSON/`.inkflow` payloads, SVG text,
   empty-raster errors, slide grouping by frame, base64 helper.
 
-### End-to-end tests (Playwright, Chromium, 12 tests)
+### End-to-end tests (Playwright, Chromium, 13 tests)
 
 Playwright now starts its own server on `127.0.0.1:47831` (override with
 `INKFLOW_E2E_PORT`), with `INKFLOW_TOKEN=e2e-token`,
 `INKFLOW_NO_DAEMON_CHECK=1`, `INKFLOW_NO_INSTANCE=1`, and one worker so the
-single bridge routes to the test's tab. It never touches the user's daemon or
-instance file.
+single bridge routes to the test's tab. It starts the domain gateway on the
+next port (`47832`) and never touches the user's daemon or instance file.
 
 `e2e/mcp.spec.ts` covers:
 
@@ -193,6 +193,10 @@ instance file.
 5. Live session: start, host state, invite create/list, guest tab joins through
    the invite URL, presence count, revoke, end, and cleanup.
 
+`e2e/domains.spec.ts` opens the app on `app.inkflow.com` and `docs.inflow.com`
+through the domain gateway (with Chromium host resolver rules), then drives the
+same MCP bridge and editor over the WebSocket proxy.
+
 Existing `e2e/app.spec.ts`, `e2e/ui.spec.ts`, and `e2e/daemon.spec.ts` still
 pass with the new server.
 
@@ -201,7 +205,7 @@ pass with the new server.
 - `bun run typecheck`
 - `bun run test` — 24 files, 89 tests passing
 - `bun run build`
-- `bun run test:e2e` — 12 tests passing
+- `bun run test:e2e` — 13 tests passing
 
 ## Files added or changed
 

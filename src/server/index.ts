@@ -8,6 +8,8 @@ export * from "./mcpAdapter";
 export * from "./instance";
 export * from "./agentBridge";
 export * from "./browserCommands";
+export * from "./domains";
+export * from "./domainGateway";
 
 import type { SceneStore } from "./types";
 import { CommandRegistry } from "./commandRegistry";
@@ -26,6 +28,8 @@ import { createApp } from "./app";
 import { SessionManager } from "./collab/sessions";
 import { forwardToHandler, loadPageHandler, type FetchHandler } from "./handlerForward";
 import { randomBytes } from "node:crypto";
+import { parseDomains } from "./domains";
+import { createDomainGateway, type DomainGatewayServer } from "./domainGateway";
 
 export type BootstrapOptions = {
   port: number;
@@ -37,6 +41,11 @@ export type BootstrapOptions = {
   token?: string;
   version?: string;
   idleTimeout?: number;
+  domains?: string[];
+  domainPort?: number;
+  domainHost?: string;
+  domainCert?: string;
+  domainKey?: string;
   onIdle?: () => void | Promise<void>;
 };
 
@@ -44,7 +53,8 @@ export function bootstrapServer(options: BootstrapOptions) {
   const registry = options.registry ?? new CommandRegistry();
   const dataRoot = process.env.INKFLOW_DATA_DIR ?? path.join(os.tmpdir(), "inkflow");
   const store = options.store ?? new FileSceneStore({ root: dataRoot });
-  const bridge = new AgentBridge();
+  const domains = parseDomains(options.domains ?? process.env.INKFLOW_DOMAINS);
+  const bridge = new AgentBridge({ allowedDomains: domains });
   if (!options.registry) {
     registerBrowserCommands(registry, bridge);
     registry.register({
@@ -57,8 +67,8 @@ export function bootstrapServer(options: BootstrapOptions) {
 
   const version = options.version ?? getVersion();
   const token = options.token ?? randomToken();
-  const sessions = new SessionManager();
-  const api = createApp(sessions);
+  const sessions = new SessionManager(domains);
+  const api = createApp(sessions, domains);
   let pageHandler: Promise<FetchHandler | null> | null = null;
   const loadPages = (): Promise<FetchHandler | null> => {
     pageHandler ??= options.appDir ? loadPageHandler(options.appDir) : Promise.resolve(null);
@@ -69,8 +79,9 @@ export function bootstrapServer(options: BootstrapOptions) {
     port: options.port,
     host: options.host ?? "127.0.0.1",
     staticDir: options.staticDir,
+    allowedDomains: domains,
     token,
-    onHealth: () => ({ ok: true, service: "inkflow", port: options.port, version }),
+    onHealth: () => ({ ok: true, service: "inkflow", port: options.port, version, domains }),
     onApi: async (req, res) => {
       await forwardToHandler(req, res, api);
     },
@@ -105,11 +116,29 @@ export function bootstrapServer(options: BootstrapOptions) {
     },
   });
 
+  let gateway: DomainGatewayServer | null = null;
+  if (options.domainPort && Number.isFinite(options.domainPort) && options.domainPort > 0) {
+    gateway = createDomainGateway({
+      host: options.domainHost ?? "127.0.0.1",
+      port: options.domainPort,
+      targetHost: loopbackTargetHost(options.host),
+      targetPort: options.port,
+      domains,
+      cert: options.domainCert,
+      key: options.domainKey,
+    });
+    gateway.on("error", (error: Error & { code?: string }) => {
+      console.error(`Inkflow domain gateway error: ${error.message}`);
+    });
+    gateway.listen(options.domainPort, options.domainHost ?? "127.0.0.1");
+  }
+
   const idleTimeoutMs = resolveIdleTimeout(options.idleTimeout);
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   const onIdle = options.onIdle ?? (async () => {
     bridge.close();
     sessions.dispose();
+    if (gateway) gateway.close();
     await closeServer(httpServer);
     process.exit(0);
   });
@@ -123,6 +152,7 @@ export function bootstrapServer(options: BootstrapOptions) {
   httpServer.on("close", () => {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = null;
+    if (gateway) gateway.close();
     bridge.close();
   });
   armIdle();
@@ -131,7 +161,12 @@ export function bootstrapServer(options: BootstrapOptions) {
     writeInstanceFile({ port: options.port, token, pid: process.pid, version });
   }
 
-  return { registry, store, httpServer, sessions, bridge };
+  return { registry, store, httpServer, sessions, bridge, domains, gateway };
+}
+
+function loopbackTargetHost(host?: string): string {
+  if (!host || host === "0.0.0.0" || host === "::" || host === "[::]") return "127.0.0.1";
+  return host;
 }
 
 function resolveIdleTimeout(explicit?: number): number {

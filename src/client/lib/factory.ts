@@ -1,4 +1,5 @@
 import type { ElementType, SceneElement } from '../../shared/types'
+import { randomUuid } from './ids'
 
 export const STROKE_COLORS = [
   '#1e1e1e',
@@ -30,7 +31,7 @@ export function newElement(
 ): SceneElement {
   const now = Date.now()
   const base: SceneElement = {
-    id: crypto.randomUUID(),
+    id: randomUuid(),
     type,
     x: 0,
     y: 0,

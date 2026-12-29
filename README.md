@@ -66,6 +66,20 @@ bun run install:daemon
 
 Useful flags: `--port <port>`, `--host <host>`, `--idle <ms>`, `--daemon`, `--version`.
 
+### Local Inkflow domains
+
+The optional domain gateway serves the same app on `inkflow.com`,
+`inkflow.app`, `inflow.com`, `inflow.app`, and their subdomains when DNS points
+them to loopback:
+
+```sh
+inkflow --domain-port 80
+```
+
+Set `--domains` or `INKFLOW_DOMAINS` to change the list. Port 80 needs admin
+rights. Add TLS with `--domain-cert` and `--domain-key`. See
+[Local domains](docs/local-domains.md) for DNS setup, HTTPS, and limits.
+
 `/health` and `/mcp` need the bearer token. The server writes it to `~/.inkflow/instance.json`, together with the port and PID. Set `INKFLOW_TOKEN` to choose your own token.
 
 ## MCP
@@ -96,6 +110,7 @@ limits, and tests.
 ## Docs
 
 - [Architecture](docs/architecture.md) — processes, binary, daemon and MCP
+- [Local domains](docs/local-domains.md) — branded local domains and gateway
 - [Full-coverage MCP](docs/mcp-full-coverage.md) — browser bridge, tools and tests
 - [Live collaboration](docs/collab-lld.md) — live-session design
 - [Editor actions](docs/editor-actions.md) — command palette and shortcuts

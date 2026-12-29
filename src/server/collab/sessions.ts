@@ -1,10 +1,13 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { CollabSession, rejectUpgrade, sha256Hex } from './sessionObject'
+import { isOriginAllowed } from '../domains'
 
 /** The live session objects of one server process. */
 export class SessionManager {
   private sessions = new Map<string, CollabSession>()
+
+  constructor(private readonly domains: string[] = []) {}
 
   /** Return the existing session for this id, if any. Does not create one. */
   get(id: string): CollabSession | undefined {
@@ -27,14 +30,8 @@ export class SessionManager {
     const match = url.pathname.match(/^\/api\/sessions\/([^/]+)\/socket$/)
     if (!match) return rejectUpgrade(socket, 404, 'Not found.')
     const origin = req.headers.origin
-    if (origin) {
-      try {
-        if (new URL(origin).host !== req.headers.host) {
-          return rejectUpgrade(socket, 403, 'Cross-origin request refused.')
-        }
-      } catch {
-        return rejectUpgrade(socket, 403, 'Cross-origin request refused.')
-      }
+    if (origin && !isOriginAllowed(origin, req.headers.host, this.domains)) {
+      return rejectUpgrade(socket, 403, 'Cross-origin request refused.')
     }
     const id = await sha256Hex(decodeURIComponent(match[1]))
     const session = this.get(id)

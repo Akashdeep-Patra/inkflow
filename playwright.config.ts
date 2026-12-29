@@ -1,7 +1,18 @@
 import { defineConfig } from '@playwright/test'
 
 const port = Number(process.env.INKFLOW_E2E_PORT ?? 47831)
+const domainPort = Number(process.env.INKFLOW_E2E_DOMAIN_PORT ?? port + 1)
 const base = `http://127.0.0.1:${port}`
+const hostRules = [
+  'MAP inkflow.com 127.0.0.1',
+  'MAP *.inkflow.com 127.0.0.1',
+  'MAP inkflow.app 127.0.0.1',
+  'MAP *.inkflow.app 127.0.0.1',
+  'MAP inflow.com 127.0.0.1',
+  'MAP *.inflow.com 127.0.0.1',
+  'MAP inflow.app 127.0.0.1',
+  'MAP *.inflow.app 127.0.0.1',
+].join(', ')
 
 export default defineConfig({
   testDir: './e2e',
@@ -9,9 +20,12 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL: base,
+    launchOptions: {
+      args: [`--host-resolver-rules=${hostRules}`],
+    },
   },
   webServer: {
-    command: `bun src/server/cli.ts --port ${port}`,
+    command: `bun src/server/cli.ts --port ${port} --domain-port ${domainPort}`,
     url: `${base}/`,
     reuseExistingServer: false,
     timeout: 120_000,

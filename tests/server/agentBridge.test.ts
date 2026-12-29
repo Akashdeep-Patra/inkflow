@@ -15,8 +15,8 @@ const servers: http.Server[] = [];
 const clients: TestClient[] = [];
 const bridges: AgentBridge[] = [];
 
-async function startBridge(): Promise<{ bridge: AgentBridge; port: number }> {
-  const bridge = new AgentBridge({ timeoutMs: 300 });
+async function startBridge(domains?: string[]): Promise<{ bridge: AgentBridge; port: number }> {
+  const bridge = new AgentBridge({ timeoutMs: 300, allowedDomains: domains });
   bridges.push(bridge);
   const server = http.createServer((_req, res) => {
     res.statusCode = 200;
@@ -52,6 +52,7 @@ function connect(
     ws.on("error", (error) => {
       if (ws.readyState === WebSocket.CONNECTING) reject(error);
     });
+    ws.on("unexpected-response", (_req, res) => reject(new Error(`Unexpected server response: ${res.statusCode}`)));
     ws.on("open", () => {
       if (options.sendHello !== false) ws.send(JSON.stringify({ type: "hello", view, sceneId }));
       clients.push(client);
@@ -149,8 +150,17 @@ describe("AgentBridge", () => {
     await expect(slow).rejects.toThrow(/browser tab closed/);
   });
 
+  it("accepts allowed local domains in the WebSocket Origin", async () => {
+    const { bridge, port } = await startBridge(["inkflow.com", "inkflow.app"]);
+    await connect(port, "dashboard", null, () => ({ ok: true }), { origin: "https://app.inkflow.app" });
+    await expect(bridge.request("get_workspace")).resolves.toEqual({ ok: true });
+    await expect(
+      connect(port, "dashboard", null, () => ({ ok: true }), { origin: "https://inkflow.app.evil.example" }),
+    ).rejects.toThrow(/403|Unexpected server response/);
+  });
+
   it("refuses cross-origin WebSocket upgrades", async () => {
-    const { port } = await startBridge();
+    const { port } = await startBridge(["inkflow.com", "inkflow.app"]);
     const status = await new Promise<number>((resolve, reject) => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}/api/agent`, { origin: "http://evil.example" });
       ws.on("unexpected-response", (_req, res) => {

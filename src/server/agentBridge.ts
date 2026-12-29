@@ -2,6 +2,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { randomUUID } from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
+import { isHostHeaderAllowed, isOriginAllowed } from "./domains";
 
 export type AgentView = "dashboard" | "editor" | "other";
 
@@ -55,11 +56,6 @@ function rejectUpgrade(socket: Duplex, status: number, message: string): void {
   socket.destroy();
 }
 
-function isLoopbackHostname(hostname: string): boolean {
-  const name = hostname.toLowerCase();
-  return name === "localhost" || name === "127.0.0.1" || name === "[::1]" || name === "::1";
-}
-
 /**
  * The server side of the agent bridge. Browser tabs connect over a loopback
  * WebSocket and answer tool requests from MCP with the app's own API. Nothing
@@ -74,12 +70,14 @@ export class AgentBridge {
   private readonly path: string;
   private readonly timeoutMs: number;
   private readonly allowedHost?: string;
+  private readonly allowedDomains: string[];
   private closed = false;
 
-  constructor(options: { path?: string; timeoutMs?: number; allowedHost?: string } = {}) {
+  constructor(options: { path?: string; timeoutMs?: number; allowedHost?: string; allowedDomains?: string[] } = {}) {
     this.path = options.path ?? DEFAULT_PATH;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.allowedHost = options.allowedHost;
+    this.allowedDomains = options.allowedDomains ?? [];
     this.wss = new WebSocketServer({ noServer: true });
   }
 
@@ -89,21 +87,13 @@ export class AgentBridge {
     if (url.pathname !== this.path) return false;
 
     const origin = req.headers.origin;
-    if (origin) {
-      try {
-        const parsed = new URL(origin);
-        const sameHost = parsed.host === req.headers.host;
-        if (!sameHost && !isLoopbackHostname(parsed.hostname)) {
-          rejectUpgrade(socket, 403, "Cross-origin request refused.");
-          return true;
-        }
-      } catch {
-        rejectUpgrade(socket, 403, "Cross-origin request refused.");
-        return true;
-      }
+    if (origin && !isOriginAllowed(origin, req.headers.host, this.allowedDomains)) {
+      rejectUpgrade(socket, 403, "Cross-origin request refused.");
+      return true;
     }
 
-    if (this.allowedHost && req.headers.host && req.headers.host !== this.allowedHost) {
+    const checkHost = !!this.allowedHost || this.allowedDomains.length > 0;
+    if (checkHost && req.headers.host && !isHostHeaderAllowed(req.headers.host, this.allowedDomains, this.allowedHost)) {
       rejectUpgrade(socket, 403, "Forbidden host.");
       return true;
     }

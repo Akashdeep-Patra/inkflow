@@ -38,6 +38,7 @@ import {
 import { adaptiveInk, download, renderElement, renderSceneSvg, sceneThumbnail, wrapText } from '../lib/render'
 import { buildSceneExport, copyImageToClipboard, exportJson, exportJpeg, exportPdf, exportPng, exportSvg, exportWebp, slideGroups, type SceneExportFormat } from '../lib/export'
 import { parseMermaid, textToDiagram, wireframeToCode } from '../lib/diagram'
+import { randomUuid } from '../lib/ids'
 import {
   alignElements,
   applyElementPatch,
@@ -941,7 +942,7 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
       .filter((el) => ids.has(el.id) && !el.locked)
       .map((el) => ({
         ...el,
-        id: crypto.randomUUID(),
+        id: randomUuid(),
         x: el.x + 20,
         y: el.y + 20,
         locked: false,
@@ -988,7 +989,7 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
     if (!clipboardRef.current.length) return
     const copies = clipboardRef.current.map((el) => ({
       ...el,
-      id: crypto.randomUUID(),
+      id: randomUuid(),
       x: el.x + 24,
       y: el.y + 24,
       version: 1,
@@ -2100,7 +2101,7 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
 
   const insertPack = useCallback(
     (item: LibraryItem) => {
-      const copies = item.elements.map((el) => ({ ...newElement(el.type), ...el, id: crypto.randomUUID() }))
+      const copies = item.elements.map((el) => ({ ...newElement(el.type), ...el, id: randomUuid() }))
       const box = boundsOf(copies)
       const offset = box
         ? { x: viewRef.current.scrollX + 80 - box.x, y: viewRef.current.scrollY + 80 - box.y }
@@ -2489,7 +2490,7 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
         item = result.libraries.find((entry) => entry.id === id)
       }
       if (!item) throw new Error(`Library item not found: ${id}.`)
-      const copies = item.elements.map((el) => ({ ...newElement(el.type), ...el, id: crypto.randomUUID() }))
+      const copies = item.elements.map((el) => ({ ...newElement(el.type), ...el, id: randomUuid() }))
       const box = boundsOf(copies)
       const offset = box
         ? { x: viewRef.current.scrollX + 80 - box.x, y: viewRef.current.scrollY + 80 - box.y }
@@ -3038,7 +3039,7 @@ export function Editor({ sceneId, session, workspace, token, seat, onExit, onSce
                 const data = JSON.parse(text) as { elements?: SceneElement[] }
                 if (!data.elements?.length) throw new Error('No elements')
                 insertElements(
-                  data.elements.map((el) => ({ ...newElement(el.type), ...el, id: crypto.randomUUID() })),
+                  data.elements.map((el) => ({ ...newElement(el.type), ...el, id: randomUuid() })),
                   'Scene imported.',
                 )
               } catch {

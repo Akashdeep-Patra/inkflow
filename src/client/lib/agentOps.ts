@@ -1,6 +1,7 @@
 import type { ElementType, SceneElement } from '../../shared/types'
 import { newElement } from './factory'
 import { boundsOf, elementBounds, moveElement, resizeElement } from './geometry'
+import { randomUuid } from './ids'
 
 export const ELEMENT_TYPES: ElementType[] = [
   'rectangle',
@@ -39,8 +40,7 @@ export function normalizeElementType(input: unknown): ElementType {
 }
 
 function freshId() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  return `el-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return randomUuid();
 }
 
 /** Turn agent or import input into a valid element with a new id. */
