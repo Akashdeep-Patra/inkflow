@@ -464,7 +464,8 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
         }
         retries += 1
         opts.onStatus('reconnecting')
-        window.setTimeout(() => void connect(false), Math.min(1200 * retries, 5000))
+        const t = window.setTimeout(() => void connect(false), Math.min(1200 * retries, 5000))
+        timers.push(t)
       }
       socket.onerror = () => {
         /* onclose runs after this */
@@ -476,7 +477,8 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
         if (error.status === 409 && retries < 3 && !closed) {
           retries += 1
           opts.onStatus('reconnecting', error.message)
-          window.setTimeout(() => void connect(false), 800 * retries)
+          const t = window.setTimeout(() => void connect(false), 800 * retries)
+          timers.push(t)
           return
         }
         ended = true
@@ -600,7 +602,10 @@ export function connectCollab(opts: CollabOptions): CollabHandle {
   function closeAll() {
     closed = true
     document.removeEventListener('visibilitychange', wake)
-    for (const timer of timers) window.clearInterval(timer)
+    for (const timer of timers) {
+      window.clearInterval(timer)
+      window.clearTimeout(timer)
+    }
     for (const link of links.values()) link.close()
     links.clear()
     try {

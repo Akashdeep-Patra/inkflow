@@ -732,6 +732,7 @@ function shapePaths(el: SceneElement): RenderPath[] {
       strokeWidth: Number(match[4]),
     })
   }
+  if (pathCache.size > 4000) pathCache.clear()
   pathCache.set(key, paths)
   return paths
 }
