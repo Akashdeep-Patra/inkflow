@@ -7,23 +7,48 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cliPath = path.join(root, "src", "server", "cli.ts");
 
+function isExecutable(file) {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function findInDir(dir, command) {
+  if (!dir) return null;
+  const exts = process.platform === "win32" ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";") : [""];
+  for (const ext of exts) {
+    const candidate = path.join(dir, command + ext);
+    if (isExecutable(candidate)) return candidate;
+  }
+  return null;
+}
+
 function findOnPath(command) {
-  try {
-    const { stdout } = execFileSync("bash", ["-lc", `command -v ${command}`], { encoding: "utf8" });
-    const found = stdout.trim();
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    const found = findInDir(dir, command);
     if (found) return found;
-  } catch {}
+  }
+  if (process.platform === "darwin" || process.platform === "linux") {
+    const home = os.homedir();
+    for (const dir of ["/opt/homebrew/bin", "/usr/local/bin", path.join(home, ".local/bin"), path.join(home, ".bun/bin")]) {
+      const found = findInDir(dir, command);
+      if (found) return found;
+    }
+  }
   try {
-    const { stdout } = execFileSync("cmd", ["/c", "where", command], { encoding: "utf8" });
+    const { stdout } = execFileSync(process.platform === "win32" ? "cmd" : "which", process.platform === "win32" ? ["/c", `where ${command}`] : [command], { encoding: "utf8" });
     const found = stdout.trim().split("\n")[0];
     if (found) return found.trim();
   } catch {}
   return null;
 }
 
-// Prefer the installed binary. Fall back to Bun plus the source CLI.
+// Prefer the installed binary. Fall back to the running Bun plus the source CLI.
 const inkflowPath = findOnPath("inkflow");
-const command = inkflowPath ? [inkflowPath] : [findOnPath("bun") ?? "bun", cliPath];
+const command = inkflowPath ? [inkflowPath] : [findOnPath("bun") ?? process.execPath, cliPath];
 
 function installMac() {
   const home = os.homedir();
