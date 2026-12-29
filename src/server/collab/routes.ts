@@ -57,7 +57,7 @@ export function collabRoutes(sessions: SessionManager) {
       x: body.hostPublicKey.x,
       y: body.hostPublicKey.y,
     })
-    const response = await call(sessions.get(id), '/create', {
+    const response = await call(sessions.ensure(id), '/create', {
       tokenHash: id,
       sceneId: body.sceneId,
       permission: body.permission === 'edit' ? 'edit' : 'view',
@@ -76,7 +76,9 @@ export function collabRoutes(sessions: SessionManager) {
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as { data?: string; sig?: string } | null
     if (!body?.data || !body.sig) return c.json({ error: 'A signed invite is required.' }, 400)
-    return call(sessions.get(await sha256Hex(c.req.param('token'))), '/link-create', body)
+    const session = sessions.get(await sha256Hex(c.req.param('token')))
+    if (!session) return c.json({ error: 'No such session.' }, 404)
+    return call(session, '/link-create', body)
   })
 
   app.post('/api/sessions/:token/link-revoke', async (c) => {
@@ -84,11 +86,14 @@ export function collabRoutes(sessions: SessionManager) {
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as { data?: string; sig?: string } | null
     if (!body?.data || !body.sig) return c.json({ error: 'A signed invite is required.' }, 400)
-    return call(sessions.get(await sha256Hex(c.req.param('token'))), '/link-revoke', body)
+    const session = sessions.get(await sha256Hex(c.req.param('token')))
+    if (!session) return c.json({ error: 'No such session.' }, 404)
+    return call(session, '/link-revoke', body)
   })
 
   app.get('/api/sessions/:token', async (c) => {
     const session = sessions.get(await sha256Hex(c.req.param('token')))
+    if (!session) return c.json({ error: 'No such session.' }, 404)
     return session.fetch(new Request('https://session.internal/info'))
   })
 
@@ -104,7 +109,9 @@ export function collabRoutes(sessions: SessionManager) {
     } | null
     if (!body?.pubkey) return c.json({ error: 'A peer key is required.' }, 400)
     const id = await sha256Hex(c.req.param('token'))
-    return call(sessions.get(id), '/join', {
+    const session = sessions.get(id)
+    if (!session) return c.json({ error: 'No such session.' }, 404)
+    return call(session, '/join', {
       tokenHash: id,
       pubkey: body.pubkey,
       name: body.name,
@@ -119,14 +126,18 @@ export function collabRoutes(sessions: SessionManager) {
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as { data?: string; sig?: string } | null
     if (!body?.data) return c.json({ error: 'A snapshot is required.' }, 400)
-    return call(sessions.get(await sha256Hex(c.req.param('token'))), '/snapshot', body)
+    const snapSession = sessions.get(await sha256Hex(c.req.param('token')))
+    if (!snapSession) return c.json({ error: 'No such session.' }, 404)
+    return call(snapSession, '/snapshot', body)
   })
 
   app.post('/api/sessions/:token/end', async (c) => {
     if (!sameOrigin(c.req.raw))
       return c.json({ error: 'Cross-origin request refused.' }, 403)
     const body = (await c.req.json().catch(() => null)) as { nonce?: string; sig?: string } | null
-    return call(sessions.get(await sha256Hex(c.req.param('token'))), '/end', body ?? {})
+    const endSession = sessions.get(await sha256Hex(c.req.param('token')))
+    if (!endSession) return c.json({ error: 'No such session.' }, 404)
+    return call(endSession, '/end', body ?? {})
   })
 
   app.post('/api/sessions/:token/handover', async (c) => {
@@ -140,7 +151,9 @@ export function collabRoutes(sessions: SessionManager) {
     } | null
     if (!body?.peerId || !body.pubkey || !body.nonce || !body.sig)
       return c.json({ error: 'A signed request is required.' }, 400)
-    return call(sessions.get(await sha256Hex(c.req.param('token'))), '/handover', body)
+    const handoverSession = sessions.get(await sha256Hex(c.req.param('token')))
+    if (!handoverSession) return c.json({ error: 'No such session.' }, 404)
+    return call(handoverSession, '/handover', body)
   })
 
   return app

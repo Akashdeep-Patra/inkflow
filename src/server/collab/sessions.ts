@@ -6,7 +6,13 @@ import { CollabSession, rejectUpgrade, sha256Hex } from './sessionObject'
 export class SessionManager {
   private sessions = new Map<string, CollabSession>()
 
-  get(id: string): CollabSession {
+  /** Return the existing session for this id, if any. Does not create one. */
+  get(id: string): CollabSession | undefined {
+    return this.sessions.get(id)
+  }
+
+  /** Create (or return) the session for this id. Only the create route uses this. */
+  ensure(id: string): CollabSession {
     let session = this.sessions.get(id)
     if (!session) {
       session = new CollabSession(() => this.sessions.delete(id))
@@ -31,7 +37,9 @@ export class SessionManager {
       }
     }
     const id = await sha256Hex(decodeURIComponent(match[1]))
-    await this.get(id).upgrade(req, socket, head)
+    const session = this.get(id)
+    if (!session) return rejectUpgrade(socket, 404, 'Not found.')
+    await session.upgrade(req, socket, head)
   }
 
   dispose(): void {

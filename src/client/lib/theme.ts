@@ -81,5 +81,9 @@ export function subscribeTheme(listen: (theme: Theme) => void): () => void {
   ensureObserver()
   return () => {
     listeners.delete(listen)
+    if (listeners.size === 0 && observer) {
+      observer.disconnect()
+      observer = null
+    }
   }
 }

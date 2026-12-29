@@ -1,0 +1,58 @@
+# Architecture
+
+Inkflow is one local Bun process plus a browser app.
+
+## Processes
+
+| Part | Where | Job |
+| --- | --- | --- |
+| Browser app | `src/client/`, `src/routes/` | Editor and dashboard. Scenes live in IndexedDB. |
+| Local server | `src/server/` | Serves the app, `/api` for live sessions and `/mcp` for agents. |
+| CLI | `src/server/cli.ts` | Starts the server, or supervises it with `--daemon`. |
+| Standalone binary | `scripts/build-binary.ts` | Embeds the client files and server bundle. No Bun install needed. |
+
+## Server endpoints
+
+| Path | Purpose |
+| --- | --- |
+| `/` | Built web app |
+| `/health` | Version and status (bearer token required) |
+| `/mcp` | MCP over Streamable HTTP (bearer token required) |
+| `/api/sessions` | Live-session routes and snapshot endpoint |
+| `/api/sessions/:token/socket` | WebSocket signalling and relay |
+
+The server binds to `127.0.0.1` by default. `INKFLOW_HOST` changes the host.
+
+## Instance files
+
+| File | Content |
+| --- | --- |
+| `~/.inkflow/instance.json` | `{ port, token, pid, version }` written by the server |
+| `~/.inkflow/daemon.json` | `{ pid, port }` written by the daemon supervisor |
+
+`inkflow` reads `daemon.json`. If the daemon PID is alive, `inkflow` sends a wake request and exits instead of starting a second server.
+
+## Daemon and idle stop
+
+`inkflow --daemon` is a small supervisor. It starts the server as a child process and stays alive.
+
+- Default idle timeout is 5 minutes. Change it with `--idle <ms>` or `INKFLOW_IDLE_TIMEOUT`.
+- When the server child exits with code 0, the daemon listens on the same port. It answers requests with a 503 "Starting Inkflow…" page that retries after 2 seconds.
+- The first request starts a new server child. The UI loads on the retry.
+- When the server child exits with a non-zero code, the daemon restarts it after 5 seconds.
+- `SIGINT` or `SIGTERM` stops the child and removes `daemon.json`.
+
+`bun run install:daemon` installs the daemon as a launchd service on macOS and a systemd service on Linux. Both restart it on failure and at login.
+
+## MCP and commands
+
+- `src/server/commandRegistry.ts` holds the command layer shared by the UI and MCP.
+- `src/server/mcpAdapter.ts` exposes it at `/mcp` with the MCP TypeScript SDK.
+- `src/server/mcpStdio.ts` is a stdio bridge. It forwards JSON-RPC to `/mcp` using the port and token in `instance.json`.
+- `FileSceneStore` keeps scene files under `INKFLOW_DATA_DIR` (default: a temp `inkflow` folder). Browser scenes stay in IndexedDB.
+
+## Data and backups
+
+- Browser scenes: IndexedDB.
+- Backup ZIP layout and checksums: [backup.md](backup.md).
+- Live sessions: in memory only. See [collab-lld.md](collab-lld.md).

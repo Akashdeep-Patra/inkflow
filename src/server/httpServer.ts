@@ -139,6 +139,9 @@ async function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, 
   res.setHeader("Content-Type", contentType);
   const stream = fs.createReadStream(filePath);
   stream.pipe(res);
+  res.on("close", () => {
+    stream.destroy();
+  });
   return true;
 }
 

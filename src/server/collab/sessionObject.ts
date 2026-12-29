@@ -612,6 +612,7 @@ export class CollabSession {
     // must not drop the new peer that took the same id.
     if (socket && peer.socket !== socket) return
     this.peers.delete(peerId)
+    this.rates.delete(peerId)
     try {
       peer.socket.close(1000, reason)
     } catch {
@@ -768,6 +769,8 @@ export class CollabSession {
 
   private finish(reason: string) {
     if (!this.session || this.session.endedAt) return
+    if (this.alarmTimer) clearTimeout(this.alarmTimer)
+    this.alarmTimer = null
     this.session.endedAt = Date.now()
     this.session.endReason = reason
     this.broadcast({ t: 'session-end', reason })
@@ -800,11 +803,15 @@ export class CollabSession {
 
   private alarm() {
     if (!this.session || this.session.endedAt) return
-    if (Date.now() >= this.session.expiresAt) {
+    // Drop join tickets that expired and were never claimed.
+    const now = Date.now()
+    for (const [ticket, record] of this.tickets) {
+      if (record.exp < now) this.tickets.delete(ticket)
+    }
+    if (now >= this.session.expiresAt) {
       this.finish('expired')
       return
     }
-    const now = Date.now()
     for (const peer of [...this.peers.values()]) {
       // A hidden tab sends its heartbeat about once a minute. A short idle
       // limit used to end a live session as soon as the host looked away.

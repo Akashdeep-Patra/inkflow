@@ -28,7 +28,7 @@ const command = inkflowPath ? [inkflowPath] : [findOnPath("bun") ?? "bun", cliPa
 function installMac() {
   const home = os.homedir();
   const label = "com.inkflow";
-  const args = command.map((arg) => `\t\t<string>${arg}</string>`).join("\n");
+  const args = [...command, "--daemon"].map((arg) => `\t\t<string>${arg}</string>`).join("\n");
   const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -42,7 +42,7 @@ ${args}
 \t<key>RunAtLoad</key>
 \t<true/>
 \t<key>KeepAlive</key>
-\t<false/>
+\t<true/>
 \t<key>StandardOutPath</key>
 \t<string>/tmp/inkflow-daemon.log</string>
 \t<key>StandardErrorPath</key>
@@ -71,8 +71,8 @@ Description=inkflow daemon
 
 [Service]
 Type=simple
-ExecStart=${command.join(" ")}
-Restart=on-failure
+ExecStart=${[...command, "--daemon"].join(" ")}
+Restart=always
 RestartSec=5
 
 [Install]
@@ -95,7 +95,7 @@ function installWindows() {
   const dir = path.join(home, "AppData", "Roaming", "inkflow");
   fs.mkdirSync(dir, { recursive: true });
   const cmdPath = path.join(dir, "inkflow-daemon.cmd");
-  const run = command.map((arg) => `"${arg}"`).join(" ");
+  const run = [...command, "--daemon"].map((arg) => `"${arg}"`).join(" ");
   const lines = ["@echo off", "setlocal", run, "endlocal"];
   fs.writeFileSync(cmdPath, lines.join("\r\n"));
   console.log(`Installed Windows daemon script: ${cmdPath}`);

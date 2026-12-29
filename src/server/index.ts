@@ -110,6 +110,10 @@ export function bootstrapServer(options: BootstrapOptions) {
     }, idleTimeoutMs);
   };
   httpServer.on("request", armIdle);
+  httpServer.on("close", () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = null;
+  });
   armIdle();
 
   writeInstanceFile({ port: options.port, token, pid: process.pid, version });
